@@ -46,7 +46,7 @@ Windows 便携服务端 `robochat-server.exe`（SQLite 零依赖）仍作为可�
 | Monorepo 工程底座（pnpm workspace + uv + CI） | 🚧 M3 发布侧：自动更新、托盘角标、强制签名、指标/告警 |
 | 服务端 core（配置、日志、DB、Redis 降级、事件总线（重试/死信）、任务队列、存储抽象、REST/WS 限流） | 🚧 M3 客户端细节：群资料编辑 UI、被移出/退群后的输入禁用与清理 |
 | 认证：注册、登录、JWT、refresh 轮换、单端登录、登出 | ⬜ M4：RAG 知识库、MCP 外部工具、多 Bot 编排、多端复用 |
-| 用户资料与 Principal 主体抽象、root 管理员（全体在线状态/全部 Bot） | ⬜ 管理端跨用户用量查询 |
+| 用户资料与 Principal 主体抽象、root 管理员（用户搜索/在线筛选/全部 Bot） | ⬜ 管理端跨用户用量查询 |
 | 数据模型与 Alembic 迁移（含 `users.public_key` E2EE 扩展、bots/audit 表） | ⬜ SQLite 迁移 CI（迁移本身已兼容，缺 CI 覆盖） |
 | M1 服务端：conversations / messages / realtime / sync、群聊、会话内权限矩阵、E2EE 密文信封与公钥分发 | |
 | M1 桌面端：会话列表、消息流、输入框、发送状态、本地缓存、断线重连、E2EE 算法设置 | |
@@ -80,7 +80,7 @@ Windows 便携服务端 `robochat-server.exe`（SQLite 零依赖）仍作为可�
 | sync | 增量同步、离线补拉（`/sync/state` + `/sync/after`，分页/游标过期全量重建） | ✅ 已完成（M1-SYNC） | M1-SYNC |
 | presence | 在线状态、`presence.update` 广播、在线查询 | ✅ 已完成（多实例 Redis 一致性待测） | M2-PRES |
 | bots | Bot CRUD、密钥托管、会话绑定、触发策略、工具调用/待办 | ✅ 已完成（M2-BOT / M4-TOOLS） | M2-BOT |
-| admin | root 管理员：全体在线用户、全部 Bot 管理 | ✅ 已完成 | — |
+| admin | root 管理员：全部用户搜索/在线筛选、全体在线、全部 Bot 管理 | ✅ 已完成 | — |
 | network | 网络拓扑快照（服务器/主机/连接/字节统计） | ✅ 已完成 | — |
 | stickers | 图片元数据与个人表情包 | ✅ 已完成 | — |
 | audit | 审计日志：登录/注册、成员变更、撤回（best-effort，仅元数据） | ✅ 已完成（M3-OPS-2） | M3-OPS |

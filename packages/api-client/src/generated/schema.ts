@@ -39,6 +39,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 全部用户/搜索/在线筛选（root） */
+        get: operations["admin_users_api_v1_admin_users_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai/bots/runs": {
         parameters: {
             query?: never;
@@ -1223,6 +1240,25 @@ export interface components {
         AdminPresenceOut: {
             /** Items */
             items: components["schemas"]["AdminPresenceItem"][];
+            /** Total */
+            total: number;
+        };
+        /** AdminUserItem */
+        AdminUserItem: {
+            /** Last Seen At */
+            last_seen_at?: string | null;
+            /** Online */
+            online: boolean;
+            user: components["schemas"]["UserOut"];
+        };
+        /** AdminUserListOut */
+        AdminUserListOut: {
+            /** Items */
+            items: components["schemas"]["AdminUserItem"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
             /** Total */
             total: number;
         };
@@ -2682,6 +2718,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminPresenceOut"];
+                };
+            };
+        };
+    };
+    admin_users_api_v1_admin_users_get: {
+        parameters: {
+            query?: {
+                /** @description 用户名/昵称模糊搜索 */
+                q?: string | null;
+                /** @description true=仅在线，false=仅离线 */
+                online?: boolean | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

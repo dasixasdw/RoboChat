@@ -24,6 +24,7 @@ export type MessageSendRequest = Schemas['MessageSendRequest'];
 export type SyncStateOut = Schemas['SyncStateOut'];
 export type NetworkOverviewOut = Schemas['NetworkOverviewOut'];
 export type AdminPresenceOut = Schemas['AdminPresenceOut'];
+export type AdminUserListOut = Schemas['AdminUserListOut'];
 export type NetworkConnectionOut = Schemas['NetworkConnectionOut'];
 export type NetworkHostOut = Schemas['NetworkHostOut'];
 export type NetworkServerOut = Schemas['NetworkServerOut'];
@@ -526,6 +527,21 @@ export class ApiClient {
 
   adminPresence(): Promise<AdminPresenceOut> {
     return this.request<AdminPresenceOut>('/api/v1/admin/presence', { method: 'GET' });
+  }
+
+  adminUsers(params: {
+    q?: string;
+    online?: boolean;
+    limit?: number;
+    offset?: number;
+  } = {}): Promise<AdminUserListOut> {
+    const search = new URLSearchParams();
+    if (params.q) search.set('q', params.q);
+    if (params.online !== undefined) search.set('online', String(params.online));
+    if (params.limit !== undefined) search.set('limit', String(params.limit));
+    if (params.offset !== undefined) search.set('offset', String(params.offset));
+    const suffix = search.size > 0 ? `?${search.toString()}` : '';
+    return this.request<AdminUserListOut>(`/api/v1/admin/users${suffix}`, { method: 'GET' });
   }
 
   // ------------------------------------------------------------ 增量同步
