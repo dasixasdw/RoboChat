@@ -1292,7 +1292,7 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
   if (user === null) return null;
 
   return (
-    <div className="flex h-full">
+    <div className="rc-page flex h-full">
       <Sidebar
         user={user}
         conversations={conversations}

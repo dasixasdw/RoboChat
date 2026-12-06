@@ -54,7 +54,7 @@ export function SettingsPage() {
   const error = switchError ?? initError;
 
   return (
-    <div className="h-full overflow-y-auto app-background px-6 py-6">
+    <div className="rc-page h-full overflow-y-auto app-background px-6 py-6">
       <div className="mx-auto max-w-6xl space-y-4">
         <header className="flex items-center justify-between">
           <div>
@@ -67,7 +67,7 @@ export function SettingsPage() {
         </header>
 
         <div className="grid gap-4 lg:grid-cols-3">
-          <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 shadow-xl backdrop-blur lg:col-span-2">
+          <section className="rc-card rc-fade-up rounded-2xl p-5 backdrop-blur lg:col-span-2">
             <h2 className="mb-1 text-sm font-semibold text-slate-100">加密与安全</h2>
             <p className="mb-4 text-xs text-slate-500">消息端到端加密模式与发送算法</p>
 
@@ -106,15 +106,15 @@ export function SettingsPage() {
           </section>
 
           <div className="space-y-4">
-            <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 shadow-xl backdrop-blur">
+            <section className="rc-card rc-fade-up rounded-2xl p-5 backdrop-blur">
               <NotificationsSettings />
             </section>
-            <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 shadow-xl backdrop-blur">
+            <section className="rc-card rc-fade-up rounded-2xl p-5 backdrop-blur">
               <UsageSettings />
             </section>
           </div>
 
-          <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 shadow-xl backdrop-blur lg:col-span-3">
+          <section className="rc-card rc-fade-up rounded-2xl p-5 backdrop-blur lg:col-span-3">
             <h2 className="mb-1 text-sm font-semibold text-slate-100">网络与传输</h2>
             <p className="mb-4 text-xs text-slate-500">构建期配置；平台：{getPlatform().kind}</p>
             <dl className="grid gap-3 sm:grid-cols-3">

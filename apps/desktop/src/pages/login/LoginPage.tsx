@@ -54,7 +54,7 @@ export function LoginPage() {
   }
 
   return (
-    <div className="flex h-full items-center justify-center app-background px-6">
+    <div className="rc-page flex h-full items-center justify-center app-background px-6">
       <div className="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900/70 p-8 shadow-2xl backdrop-blur">
         <header className="mb-8 text-center">
           <h1 className="text-2xl font-semibold tracking-tight text-white">{APP_NAME}</h1>

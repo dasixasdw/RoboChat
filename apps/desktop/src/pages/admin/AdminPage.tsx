@@ -57,7 +57,7 @@ export function AdminPage() {
   }, []);
 
   return (
-    <div className="h-full overflow-y-auto app-background px-6 py-6">
+    <div className="rc-page h-full overflow-y-auto app-background px-6 py-6">
       <div className="mx-auto max-w-5xl space-y-4">
         <header className="flex items-center justify-between">
           <div>
@@ -69,7 +69,7 @@ export function AdminPage() {
 
         {error !== null ? <p className="text-sm text-red-400">{error}</p> : null}
 
-        <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+        <section className="rc-card rc-fade-up rounded-2xl p-5">
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <h2 className="mr-auto text-sm font-semibold text-slate-100">
               用户（{users?.total ?? 0}{loading ? ' · 加载中' : ''}）
@@ -117,7 +117,7 @@ export function AdminPage() {
           )}
         </section>
 
-        <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+        <section className="rc-card rc-fade-up rounded-2xl p-5">
           <h2 className="mb-3 text-sm font-semibold text-slate-100">全部 Bot（{bots?.total ?? 0}）</h2>
           {bots?.items.length ? (
             <ul className="divide-y divide-slate-800">

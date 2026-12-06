@@ -49,3 +49,170 @@ body {
 .app-background {
   background-color: var(--app-background);
 }
+
+
+/* ------------------------------------------------------------------ *
+ * UI 质感与交互：渐变背景、卡片悬浮、按钮按压、消息气泡与页面入场
+ * ------------------------------------------------------------------ */
+:root {
+  --rc-ring: #818cf8;
+  --rc-card-border: rgb(30 41 59 / 0.9);
+  --rc-card-bg: linear-gradient(155deg, rgb(15 23 42 / 0.94), rgb(2 6 23 / 0.88));
+}
+
+.app-background {
+  background-image:
+    radial-gradient(1200px 620px at 8% -12%, rgb(79 70 229 / 0.20), transparent 62%),
+    radial-gradient(900px 520px at 100% 0%, rgb(124 58 237 / 0.14), transparent 58%),
+    radial-gradient(700px 420px at 50% 120%, rgb(14 165 233 / 0.08), transparent 60%);
+  background-attachment: fixed;
+}
+
+button,
+a,
+input,
+select,
+textarea {
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease,
+    box-shadow 180ms ease,
+    transform 180ms ease,
+    opacity 180ms ease;
+}
+
+button:not(:disabled):not(.cursor-default) {
+  cursor: pointer;
+}
+
+button:not(:disabled):hover {
+  will-change: transform;
+}
+
+button:not(:disabled):active {
+  transform: translateY(0) scale(0.985);
+}
+
+a:hover {
+  text-decoration-color: rgb(129 140 248 / 0.6);
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  box-shadow: 0 0 0 3px rgb(99 102 241 / 0.15);
+}
+
+@keyframes rc-page-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.995);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes rc-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes rc-bubble-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.rc-page {
+  animation: rc-page-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rc-fade-up {
+  animation: rc-card-in 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rc-card {
+  position: relative;
+  border: 1px solid var(--rc-card-border);
+  background: var(--rc-card-bg);
+  box-shadow:
+    0 24px 60px -38px rgb(0 0 0 / 0.95),
+    inset 0 1px 0 rgb(255 255 255 / 0.04);
+  transition:
+    transform 240ms ease,
+    border-color 240ms ease,
+    box-shadow 240ms ease;
+}
+
+.rc-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 12% auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgb(129 140 248 / 0.45), transparent);
+  pointer-events: none;
+}
+
+.rc-card:hover {
+  transform: translateY(-2px);
+  border-color: rgb(99 102 241 / 0.38);
+  box-shadow:
+    0 30px 70px -38px rgb(0 0 0 / 0.95),
+    0 0 0 1px rgb(99 102 241 / 0.08),
+    inset 0 1px 0 rgb(255 255 255 / 0.06);
+}
+
+.bubble-own,
+.bubble-received {
+  transition:
+    transform 180ms ease,
+    box-shadow 180ms ease,
+    filter 180ms ease;
+  animation: rc-bubble-in 200ms ease-out both;
+}
+
+.bubble-own:hover,
+.bubble-received:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 28px -18px rgb(0 0 0 / 0.85);
+  filter: brightness(1.03);
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgb(51 65 85 / 0.9);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgb(99 102 241 / 0.55);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
