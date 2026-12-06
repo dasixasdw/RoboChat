@@ -49,6 +49,7 @@ from app.modules.ai.schemas import (
 from app.modules.ai.tools import ToolContext, ToolRegistry
 from app.modules.ai.worker import AIRunWorker
 from app.modules.conversations.models import ConversationMember
+from app.modules.todos import TodoService
 
 API = "/api/v1"
 BOT_TOKEN = "bot-test-token-0123456789"
@@ -873,6 +874,60 @@ async def test_worker_registry_only_includes_authorized_tools(app: Any) -> None:
 
     # 空配置 → 空注册表（退化为普通流式，不调用工具）
     assert worker._registry_for_tools([]).all_tools() == []
+
+
+@pytest.mark.integration
+async def test_bot_run_create_todo_persists(app: Any, client: AsyncClient) -> None:
+    """Worker 把 todos 访问句柄注入工具，`create_todo` 端到端落库。"""
+    alice = await _register(client, "alicetodo")
+    bob = await _register(client, "bobtodo")
+    conversation_id = await _direct(client, alice, bob)
+    bot_id = uuid.uuid4()
+    recipients = [alice["user"]["id"], bob["user"]["id"]]
+
+    def encrypt(bot: uuid.UUID, _conversation: uuid.UUID, plaintext: str) -> dict[str, Any]:
+        return _envelope(recipients, marker=plaintext)
+
+    set_bot_crypto(CallbackBotCrypto(encrypt=encrypt))
+    provider = ToolCallingProvider(
+        [
+            AIChatOut(
+                model="bot-model",
+                content="",
+                tool_calls=[
+                    AIToolCall(
+                        id="call_1",
+                        function=AIToolCallFunction(
+                            name="create_todo",
+                            arguments='{"content": "写周报", "priority": "high"}',
+                        ),
+                    )
+                ],
+            ),
+            AIChatOut(model="bot-model", content="已创建待办"),
+        ]
+    )
+
+    response = await _create_bot_run(
+        client,
+        conversation_id=conversation_id,
+        bot_id=bot_id,
+        messages=[{"role": "user", "content": "hi"}],
+        tools=["create_todo"],
+    )
+    assert response.status_code == 202, response.text
+
+    run_id = str(await _claim())
+    await _worker(app, provider).process(uuid.UUID(run_id))
+
+    async with get_sessionmaker()() as session:
+        todos = await TodoService(session).list_pending(
+            conversation_id=uuid.UUID(conversation_id), bot_id=bot_id
+        )
+    assert len(todos) == 1
+    assert todos[0].content == "写周报"
+    assert todos[0].priority == "high"
+    assert todos[0].status == "pending"
 
 
 async def _noop() -> None:  # pragma: no cover - 保留 asyncio 导入用途

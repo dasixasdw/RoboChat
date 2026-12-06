@@ -52,6 +52,7 @@ from app.modules.ai.tools import (
 )
 from app.modules.conversations import ConversationService
 from app.modules.messages import MessageService
+from app.modules.todos import TodoService
 from app.modules.usage import UsageService
 from app.modules.users import UserService
 
@@ -141,6 +142,61 @@ class _BotConversationReader:
             )
             for message in messages
         ]
+
+
+class _BotTodoAccessor:
+    """给工具的、只操作当前会话且经 Bot 成员校验的待办读写句柄。
+
+    会话 ID 与 Bot ID 在构造时被固定，工具无法通过参数指定其它会话；每次
+    操作都会新建短事务并复用 ``TodoService``（内部做 ``require_bot_member``）。
+    """
+
+    def __init__(self, worker: AIRunWorker, conversation_id: uuid.UUID, bot_id: uuid.UUID) -> None:
+        self._worker = worker
+        self._conversation_id = conversation_id
+        self._bot_id = bot_id
+
+    async def create(
+        self,
+        *,
+        content: str,
+        assignee: str | None = None,
+        due: str | None = None,
+        priority: str | None = None,
+    ) -> dict[str, Any]:
+        async with self._worker._session_factory() as session:
+            todo = await TodoService(session).create(
+                conversation_id=self._conversation_id,
+                bot_id=self._bot_id,
+                content=content,
+                assignee=assignee,
+                due=due,
+                priority=priority,
+            )
+            return todo.model_dump(mode="json")
+
+    async def pending(self, *, limit: int = 20) -> list[dict[str, Any]]:
+        count = max(1, min(limit, 100))
+        async with self._worker._session_factory() as session:
+            todos = await TodoService(session).list_pending(
+                conversation_id=self._conversation_id, bot_id=self._bot_id, limit=count
+            )
+            return [todo.model_dump(mode="json") for todo in todos]
+
+    async def complete(self, todo_id: str) -> dict[str, Any]:
+        try:
+            parsed = uuid.UUID(str(todo_id))
+        except (ValueError, TypeError) as exc:
+            raise AppError(
+                ErrorCode.TOOL_VALIDATION_ERROR,
+                "待办 ID 格式不合法",
+                status_code=422,
+            ) from exc
+        async with self._worker._session_factory() as session:
+            todo = await TodoService(session).complete(
+                conversation_id=self._conversation_id, bot_id=self._bot_id, todo_id=parsed
+            )
+            return todo.model_dump(mode="json")
 
 
 class AIRunWorker:
@@ -482,13 +538,17 @@ class AIRunWorker:
     def _build_tool_context(self, state: _RunState) -> ToolContext:
         """组装带权限约束的工具上下文。
 
-        会话读取能力只对 Bot 运行开放，且被 :class:`_BotConversationReader`
-        固定在当前 run 的 conversation_id / bot_id 上——工具无法读取其它会话。
+        会话读取与待办读写能力只对 Bot 运行开放，且被对应的句柄固定在当前
+        run 的 conversation_id / bot_id 上——工具无法读取或操作其它会话。
         """
+        bot_id = state.bot_id
         conversation = (
-            _BotConversationReader(self, state.conversation_id, state.bot_id)
-            if state.bot_id is not None
+            _BotConversationReader(self, state.conversation_id, bot_id)
+            if bot_id is not None
             else None
+        )
+        todos = (
+            _BotTodoAccessor(self, state.conversation_id, bot_id) if bot_id is not None else None
         )
         return ToolContext(
             conversation_id=state.conversation_id,
@@ -497,6 +557,7 @@ class AIRunWorker:
             user_id=state.user_id,
             bot_id=state.bot_id,
             conversation=conversation,
+            todos=todos,
         )
 
     async def _schedule_retry(

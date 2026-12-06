@@ -97,18 +97,17 @@ def _tool_call(name: str, arguments: str) -> AIToolCall:
 def test_default_registry_exposes_builtin_tools() -> None:
     registry = build_default_tool_registry()
 
-    assert {tool.name for tool in registry.all_tools()} == {
+    expected = {
         "get_current_time",
         "calculator",
         "echo",
         "get_conversation_history",
+        "create_todo",
+        "get_pending_todos",
+        "complete_todo",
     }
-    assert {spec.function.name for spec in registry.specs()} == {
-        "get_current_time",
-        "calculator",
-        "echo",
-        "get_conversation_history",
-    }
+    assert {tool.name for tool in registry.all_tools()} == expected
+    assert {spec.function.name for spec in registry.specs()} == expected
 
 
 def test_registry_rejects_duplicate_tool_names() -> None:
@@ -455,3 +454,132 @@ async def test_get_conversation_history_requires_conversation() -> None:
     with pytest.raises(AppError) as exc2:
         await registry.execute("get_conversation_history", {}, no_reader)
     assert exc2.value.code == ErrorCode.BOT_CONTEXT_UNAVAILABLE
+
+
+class _FakeTodoAccessor:
+    """记录 create/pending/complete 调用，验证待办工具的参数透传。"""
+
+    def __init__(self) -> None:
+        self.created: list[dict[str, Any]] = []
+        self.completed: list[str] = []
+        self.pending_result: list[dict[str, Any]] = []
+        self.pending_limits: list[int] = []
+
+    async def create(
+        self,
+        *,
+        content: str,
+        assignee: str | None = None,
+        due: str | None = None,
+        priority: str | None = None,
+    ) -> dict[str, Any]:
+        item = {
+            "id": "todo-1",
+            "content": content,
+            "assignee": assignee,
+            "due": due,
+            "priority": priority,
+            "status": "pending",
+        }
+        self.created.append(item)
+        return item
+
+    async def pending(self, *, limit: int = 20) -> list[dict[str, Any]]:
+        self.pending_limits.append(limit)
+        return self.pending_result
+
+    async def complete(self, todo_id: str) -> dict[str, Any]:
+        self.completed.append(todo_id)
+        return {"id": todo_id, "status": "completed"}
+
+
+def _todo_context(accessor: _FakeTodoAccessor) -> ToolContext:
+    return ToolContext(
+        conversation_id=uuid.uuid4(),
+        run_id=uuid.uuid4(),
+        actor_type="bot",
+        bot_id=uuid.uuid4(),
+        todos=accessor,
+    )
+
+
+async def test_create_todo_uses_accessor() -> None:
+    accessor = _FakeTodoAccessor()
+    registry = build_default_tool_registry()
+
+    result = await registry.execute(
+        "create_todo",
+        {"content": "写周报", "assignee": "张三", "priority": "high"},
+        _todo_context(accessor),
+    )
+
+    payload = json.loads(result.content)
+    assert payload["content"] == "写周报"
+    assert payload["assignee"] == "张三"
+    assert payload["priority"] == "high"
+    assert accessor.created[0]["content"] == "写周报"
+
+
+async def test_create_todo_accepts_valid_priority() -> None:
+    accessor = _FakeTodoAccessor()
+    registry = build_default_tool_registry()
+
+    for priority in ["low", "medium", "high"]:
+        result = await registry.execute(
+            "create_todo", {"content": "x", "priority": priority}, _todo_context(accessor)
+        )
+        assert json.loads(result.content)["priority"] == priority
+
+    assert [item["priority"] for item in accessor.created] == ["low", "medium", "high"]
+
+
+async def test_create_todo_rejects_invalid_priority() -> None:
+    registry = build_default_tool_registry()
+
+    with pytest.raises(AppError) as exc:
+        await registry.execute(
+            "create_todo",
+            {"content": "x", "priority": "urgent"},
+            _todo_context(_FakeTodoAccessor()),
+        )
+    assert exc.value.code == ErrorCode.TOOL_VALIDATION_ERROR
+    assert "priority" in exc.value.message
+    assert "low, medium, high" in exc.value.message
+
+
+async def test_get_pending_todos_wraps_list() -> None:
+    accessor = _FakeTodoAccessor()
+    accessor.pending_result = [{"id": "t1", "content": "x", "status": "pending"}]
+    registry = build_default_tool_registry()
+
+    result = await registry.execute("get_pending_todos", {"limit": 5}, _todo_context(accessor))
+
+    payload = json.loads(result.content)
+    assert payload["todos"] == accessor.pending_result
+    assert accessor.pending_limits == [5]
+
+
+async def test_complete_todo_uses_accessor() -> None:
+    accessor = _FakeTodoAccessor()
+    registry = build_default_tool_registry()
+
+    result = await registry.execute("complete_todo", {"todo_id": "t1"}, _todo_context(accessor))
+
+    payload = json.loads(result.content)
+    assert payload["id"] == "t1"
+    assert payload["status"] == "completed"
+    assert accessor.completed == ["t1"]
+
+
+async def test_todo_tools_require_todos_accessor() -> None:
+    registry = build_default_tool_registry()
+    no_todos = ToolContext(conversation_id=uuid.uuid4(), run_id=uuid.uuid4(), actor_type="user")
+
+    for name, args in [
+        ("create_todo", {"content": "x"}),
+        ("get_pending_todos", {}),
+        ("complete_todo", {"todo_id": "t1"}),
+    ]:
+        with pytest.raises(AppError) as exc:
+            await registry.execute(name, args, no_todos)
+        assert exc.value.code == ErrorCode.BOT_CONTEXT_UNAVAILABLE

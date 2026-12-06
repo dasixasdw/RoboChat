@@ -46,13 +46,34 @@ class ConversationReader(Protocol):
     async def recent_messages(self, *, limit: int = 20) -> list[AIMessage]: ...
 
 
+class TodoAccessor(Protocol):
+    """受约束的待办读写能力：只操作当前运行所属会话，且经过成员权限校验。
+
+    会话 ID 与 Bot ID 由 Worker 固定，工具无法通过参数指定其它会话；返回值为
+    JSON 可序列化的 dict，不暴露 ORM 对象或数据库 Session。
+    """
+
+    async def create(
+        self,
+        *,
+        content: str,
+        assignee: str | None = None,
+        due: str | None = None,
+        priority: str | None = None,
+    ) -> dict[str, Any]: ...
+
+    async def pending(self, *, limit: int = 20) -> list[dict[str, Any]]: ...
+
+    async def complete(self, todo_id: str) -> dict[str, Any]: ...
+
+
 @dataclass(frozen=True, slots=True)
 class ToolContext:
     """一次工具执行可用的、已约束的运行时上下文。
 
-    只暴露标识符与受约束的会话读取句柄；``conversation`` 为 ``None`` 表示该
-    运行不提供会话读取能力（例如没有 Bot 身份可解密上下文）。工具不应据此
-    拿到任何底层基础设施对象。
+    只暴露标识符与受约束的能力句柄（``conversation`` / ``todos``）；句柄为
+    ``None`` 表示该运行不提供相应能力（例如没有 Bot 身份）。工具不应据此拿到
+    任何底层基础设施对象。
     """
 
     conversation_id: uuid.UUID
@@ -61,6 +82,7 @@ class ToolContext:
     user_id: uuid.UUID | None = None
     bot_id: uuid.UUID | None = None
     conversation: ConversationReader | None = None
+    todos: TodoAccessor | None = None
 
 
 class Tool(Protocol):
@@ -103,6 +125,42 @@ _HISTORY_PARAMETERS = {
             "maximum": 100,
         }
     },
+    "additionalProperties": False,
+}
+
+_CREATE_TODO_PARAMETERS = {
+    "type": "object",
+    "properties": {
+        "content": {"type": "string", "description": "待办事项内容"},
+        "assignee": {"type": "string", "description": "负责人（可选）"},
+        "due": {"type": "string", "description": "截止时间（可选，自然语言）"},
+        "priority": {
+            "type": "string",
+            "enum": ["low", "medium", "high"],
+            "description": "优先级（可选）",
+        },
+    },
+    "required": ["content"],
+    "additionalProperties": False,
+}
+
+_GET_TODOS_PARAMETERS = {
+    "type": "object",
+    "properties": {
+        "limit": {
+            "type": "integer",
+            "description": "返回条数（1-100，默认 20）",
+            "minimum": 1,
+            "maximum": 100,
+        }
+    },
+    "additionalProperties": False,
+}
+
+_COMPLETE_TODO_PARAMETERS = {
+    "type": "object",
+    "properties": {"todo_id": {"type": "string", "description": "待办事项 ID"}},
+    "required": ["todo_id"],
     "additionalProperties": False,
 }
 
@@ -157,6 +215,13 @@ def _validate_arguments(parameters: dict[str, Any], arguments: dict[str, Any]) -
             _raise_type(name, "array")
         if expected == "object" and not isinstance(value, dict):
             _raise_type(name, "object")
+        allowed = prop.get("enum")
+        if allowed is not None and value not in allowed:
+            raise AppError(
+                ErrorCode.TOOL_VALIDATION_ERROR,
+                f"参数 {name} 必须是 {', '.join(map(str, allowed))} 之一",
+                status_code=422,
+            )
 
 
 def _raise_type(name: str, expected: str) -> None:
@@ -248,6 +313,58 @@ class GetConversationHistoryTool:
                 {"role": message.role, "content": message.content} for message in messages
             ],
         }
+
+
+def _require_todos(context: ToolContext | None) -> TodoAccessor:
+    if context is None or context.todos is None:
+        raise AppError(
+            ErrorCode.BOT_CONTEXT_UNAVAILABLE,
+            "当前运行不提供待办能力",
+            status_code=422,
+        )
+    return context.todos
+
+
+class CreateTodoTool:
+    """在当前会话创建一个待办事项（会话由 ToolContext 固定）。"""
+
+    name = "create_todo"
+    description = "在当前会话创建一个待办事项，返回含 id 的待办对象。"
+    parameters = _CREATE_TODO_PARAMETERS
+
+    async def execute(self, arguments: dict[str, Any], context: ToolContext | None) -> Any:
+        todos = _require_todos(context)
+        return await todos.create(
+            content=arguments["content"],
+            assignee=arguments.get("assignee"),
+            due=arguments.get("due"),
+            priority=arguments.get("priority"),
+        )
+
+
+class GetPendingTodosTool:
+    """查询当前会话未完成的待办事项（会话由 ToolContext 固定）。"""
+
+    name = "get_pending_todos"
+    description = "查询当前会话未完成的待办事项列表。"
+    parameters = _GET_TODOS_PARAMETERS
+
+    async def execute(self, arguments: dict[str, Any], context: ToolContext | None) -> Any:
+        todos = _require_todos(context)
+        limit = max(1, min(int(arguments.get("limit", 20)), 100))
+        return {"todos": await todos.pending(limit=limit)}
+
+
+class CompleteTodoTool:
+    """将当前会话的一个待办事项标记为已完成（仅限当前会话）。"""
+
+    name = "complete_todo"
+    description = "将当前会话的一个待办事项标记为已完成。"
+    parameters = _COMPLETE_TODO_PARAMETERS
+
+    async def execute(self, arguments: dict[str, Any], context: ToolContext | None) -> Any:
+        todos = _require_todos(context)
+        return await todos.complete(todo_id=str(arguments["todo_id"]))
 
 
 _BINOPS: dict[type[ast.operator], Any] = {
@@ -477,7 +594,15 @@ class ToolCallRunner:
 
 def build_default_tool_registry() -> ToolRegistry:
     return ToolRegistry(
-        [GetCurrentTimeTool(), CalculatorTool(), EchoTool(), GetConversationHistoryTool()]
+        [
+            GetCurrentTimeTool(),
+            CalculatorTool(),
+            EchoTool(),
+            GetConversationHistoryTool(),
+            CreateTodoTool(),
+            GetPendingTodosTool(),
+            CompleteTodoTool(),
+        ]
     )
 
 
@@ -498,10 +623,14 @@ def reset_default_tool_registry() -> None:
 
 __all__ = [
     "CalculatorTool",
+    "CompleteTodoTool",
     "ConversationReader",
+    "CreateTodoTool",
     "EchoTool",
     "GetConversationHistoryTool",
     "GetCurrentTimeTool",
+    "GetPendingTodosTool",
+    "TodoAccessor",
     "Tool",
     "ToolCallRunner",
     "ToolContext",

@@ -12,6 +12,7 @@ from app.modules.conversations.models import Conversation, ConversationMember
 from app.modules.files.models import FileObject
 from app.modules.identity.models import AuthSession, Credential
 from app.modules.messages.models import Message
+from app.modules.todos.models import Todo
 from app.modules.usage.models import UsageRecord
 from app.modules.users.models import User
 
@@ -27,6 +28,7 @@ __all__ = [
     "Credential",
     "FileObject",
     "Message",
+    "Todo",
     "UsageRecord",
     "User",
 ]
