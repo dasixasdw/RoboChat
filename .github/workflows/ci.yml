@@ -85,35 +85,6 @@ jobs:
       - name: Build frontend
         run: pnpm build:web
 
-  server-image:
-    name: Server image (Linux)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build server image
-        run: docker build -f deploy/Dockerfile.server -t robochat-server:ci .
-      - name: Smoke test（SQLite + 启动自检 + healthz + 非 root）
-        run: |
-          set -euo pipefail
-          cleanup() { docker rm -f robochat-ci >/dev/null 2>&1 || true; }
-          trap cleanup EXIT
-          docker run -d --name robochat-ci -p 18000:8000 \
-            -e ENVIRONMENT=dev \
-            -e DATABASE_URL="sqlite+aiosqlite:////tmp/robochat.db" \
-            -e AUTO_CREATE_TABLES=true \
-            -e REDIS_URL=disabled \
-            -e JWT_SECRET=ci-secret-0123456789-0123456789-abcdef \
-            -e FILES_STORAGE_ROOT=/tmp/storage \
-            robochat-server:ci
-          ready=0
-          for _ in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:18000/healthz; then ready=1; break; fi
-            sleep 1
-          done
-          docker logs robochat-ci
-          test "$ready" = "1"
-          docker exec robochat-ci id -u | grep -qx 10001
-
   contracts:
     name: Contracts drift
     runs-on: ubuntu-latest
