@@ -384,9 +384,7 @@ class AIRunService:
                 status_code=400,
             )
         tools = payload.tools or bot.tools
-        serialized_tools = (
-            [tool.model_dump(mode="json") for tool in tools] if tools is not None else []
-        )
+        serialized_tools = list(tools) if tools is not None else []
 
         if payload.messages is not None:
             request_payload = AIRunCreateRequest(

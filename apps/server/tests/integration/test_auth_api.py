@@ -54,6 +54,52 @@ async def test_me_returns_current_user(
     assert response.json()["username"] == "alice"
 
 
+async def test_update_profile(client: AsyncClient, registered_user: dict[str, Any]) -> None:
+    response = await client.patch(
+        f"{API}/me",
+        json={
+            "display_name": "爱丽丝",
+            "avatar_url": "https://example.com/a.png",
+            "bio": "你好",
+        },
+        headers=registered_user["headers"],
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["display_name"] == "爱丽丝"
+    assert body["avatar_url"] == "https://example.com/a.png"
+    assert body["bio"] == "你好"
+
+    me = await client.get(f"{API}/me", headers=registered_user["headers"])
+    assert me.json()["display_name"] == "爱丽丝"
+
+
+async def test_update_profile_partial_and_clear(
+    client: AsyncClient, registered_user: dict[str, Any]
+) -> None:
+    partial = await client.patch(
+        f"{API}/me", json={"bio": "只改 bio"}, headers=registered_user["headers"]
+    )
+    assert partial.status_code == 200
+    assert partial.json()["bio"] == "只改 bio"
+
+    cleared = await client.patch(
+        f"{API}/me", json={"avatar_url": None}, headers=registered_user["headers"]
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["avatar_url"] is None
+
+
+async def test_update_profile_rejects_empty_display_name(
+    client: AsyncClient, registered_user: dict[str, Any]
+) -> None:
+    response = await client.patch(
+        f"{API}/me", json={"display_name": None}, headers=registered_user["headers"]
+    )
+    assert response.status_code == 422
+    assert response.json()["code"] == "VALIDATION_ERROR"
+
+
 async def test_duplicate_username_conflict(
     client: AsyncClient, registered_user: dict[str, Any]
 ) -> None:

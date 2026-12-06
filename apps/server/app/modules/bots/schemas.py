@@ -7,9 +7,12 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
+
+#: 工具名（与 `AIToolFunction.name` 的长度约束保持一致）
+ToolName = Annotated[str, Field(min_length=1, max_length=64)]
 
 
 class BotCreateRequest(BaseModel):
@@ -25,10 +28,14 @@ class BotCreateRequest(BaseModel):
     system_prompt: str | None = Field(default=None, max_length=16384)
     params: dict[str, Any] = Field(default_factory=dict, description="采样参数（temperature 等）")
     enabled: bool = Field(default=True, description="是否启用")
+    #: 允许调用的工具名列表（allowlist）；Worker 只允许执行这些已注册工具
+    tools: list[ToolName] | None = Field(default=None, max_length=64)
+    #: Bot 自身 provider API Key（服务端加密存储，永不返回）
+    api_key: SecretStr | None = Field(default=None, max_length=512)
 
 
 class BotUpdateRequest(BaseModel):
-    """更新 Bot 配置（全部可选；不涉及密钥）。"""
+    """更新 Bot 配置（全部可选；api_key/tools 单独处理，不落明文）。"""
 
     name: str | None = Field(default=None, min_length=1, max_length=64)
     avatar_url: str | None = Field(default=None, max_length=2048)
@@ -38,6 +45,10 @@ class BotUpdateRequest(BaseModel):
     system_prompt: str | None = Field(default=None, max_length=16384)
     params: dict[str, Any] | None = Field(default=None)
     enabled: bool | None = Field(default=None)
+    #: 允许调用的工具名列表（allowlist）；显式传入以更新（空列表清空）
+    tools: list[ToolName] | None = Field(default=None, max_length=64)
+    #: Bot 自身 provider API Key（服务端加密存储，永不返回；空串清空）
+    api_key: SecretStr | None = Field(default=None, max_length=512)
 
 
 class BotOut(BaseModel):
@@ -54,6 +65,7 @@ class BotOut(BaseModel):
     model: str | None = None
     system_prompt: str | None = None
     params: dict[str, Any] = Field(default_factory=dict)
+    tools: list[str] = Field(default_factory=list)
     enabled: bool
     created_at: datetime
     updated_at: datetime

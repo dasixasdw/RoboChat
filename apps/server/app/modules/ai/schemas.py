@@ -122,8 +122,8 @@ class BotRunCreateRequest(BaseModel):
     )
     context_limit: int = Field(default=20, ge=1, le=100)
     trigger_message_id: uuid.UUID | None = None
-    tools: list[AITool] | None = Field(
-        default=None, max_length=64, description="Bot 本次运行可调用的工具"
+    tools: list[str] | None = Field(
+        default=None, max_length=64, description="Bot 本次运行可调用的工具名列表"
     )
 
 

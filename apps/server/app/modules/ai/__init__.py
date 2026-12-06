@@ -15,8 +15,14 @@ from app.modules.ai.events import (
 from app.modules.ai.principal import AI_PRINCIPAL_ID, AI_PRINCIPAL_NAME
 from app.modules.ai.repository import AIRunRepository
 from app.modules.ai.schemas import AIRunMessage, BotRunCreateRequest
+from app.modules.ai.secrets import AISecretBox
 from app.modules.ai.service import AIChatService, AIFeatureService, AIRunService
-from app.modules.ai.tools import ToolRegistry, get_default_tool_registry
+from app.modules.ai.tools import (
+    ConversationReader,
+    ToolContext,
+    ToolRegistry,
+    get_default_tool_registry,
+)
 
 __all__ = [
     "AI_PRINCIPAL_ID",
@@ -34,9 +40,12 @@ __all__ = [
     "AIRunMessage",
     "AIRunRepository",
     "AIRunService",
+    "AISecretBox",
     "BotContextItem",
     "BotRunCreateRequest",
     "BotSpec",
+    "ConversationReader",
+    "ToolContext",
     "ToolRegistry",
     "get_default_tool_registry",
 ]

@@ -6,10 +6,15 @@ import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import NotFoundError
+from app.core.errors import NotFoundError, ValidationError
 from app.modules.users.models import User
 from app.modules.users.repository import UserRepository
-from app.modules.users.schemas import PublicKeyOut, UserOut, UserPublic
+from app.modules.users.schemas import (
+    PublicKeyOut,
+    UpdateProfileRequest,
+    UserOut,
+    UserPublic,
+)
 
 
 class UserService:
@@ -55,6 +60,19 @@ class UserService:
         return [
             UserPublic.model_validate(by_id[user_id]) for user_id in user_ids if user_id in by_id
         ]
+
+    async def update_profile(self, user: User, payload: UpdateProfileRequest) -> UserOut:
+        """更新当前用户资料（仅更新显式提交的字段；avatar_url/bio 可置空）。"""
+        data = payload.model_dump(exclude_unset=True)
+        if not data:
+            return UserOut.model_validate(user)
+        if "display_name" in data and data["display_name"] is None:
+            raise ValidationError("display_name 不能为空")
+        for field, value in data.items():
+            setattr(user, field, value)
+        await self._session.commit()
+        await self._session.refresh(user)
+        return UserOut.model_validate(user)
 
     async def set_public_key(self, user: User, *, public_key: str, algorithm: str) -> PublicKeyOut:
         """保存设备公钥（覆盖式；同一用户换设备即换钥）。"""

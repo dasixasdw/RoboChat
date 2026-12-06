@@ -20,6 +20,7 @@ from app.core.db import get_sessionmaker
 from app.core.events import DomainEvent
 from app.modules.ai.models import AIRun
 from app.modules.ai.repository import AIRunRepository
+from app.modules.ai.secrets import AISecretBox
 from app.modules.messages import EVENT_MESSAGE_CREATED, Mention, MessageCreatedPayload
 
 API = "/api/v1"
@@ -238,3 +239,85 @@ async def test_bot_without_provider_does_not_break_message_send(
     assert response.status_code == 201, response.text
     # 消息已正常入库，只是没产生运行记录
     assert await _runs(bot_id) == []
+
+
+@pytest.mark.integration
+async def test_trigger_passes_bot_tools_and_api_key(
+    app: Any, client: AsyncClient, test_settings: Any
+) -> None:
+    """触发层把 Bot 配置的工具名与解密后的独立 API Key 透传给运行。"""
+    alice = await _register(client, "alicetools")
+    bob = await _register(client, "bobtools")
+    conversation_id = await _create_group(client, alice, [bob["user"]["id"]])
+
+    response = await client.post(
+        f"{API}/bots",
+        json={
+            "name": "工具助手",
+            "provider": "openai-compatible",
+            "api_key": "sk-bot-trigger-key",
+            "tools": ["get_conversation_history"],
+        },
+        headers=alice["headers"],
+    )
+    assert response.status_code == 201, response.text
+    bot_id = uuid.UUID(response.json()["id"])
+    await _bind(client, alice, conversation_id, bot_id, trigger="mention")
+
+    response = await client.post(
+        f"{API}/conversations/{conversation_id}/messages",
+        json={
+            "client_msg_id": "tools-trigger-1",
+            "kind": "text",
+            "content": _envelope_v2(),
+            "mentions": [{"principal_type": "bot", "principal_id": str(bot_id)}],
+        },
+        headers=alice["headers"],
+    )
+    assert response.status_code == 201, response.text
+
+    runs = await _runs(bot_id)
+    assert len(runs) == 1
+    secrets = AISecretBox(test_settings)
+    stored = secrets.decrypt_json(runs[0].input_ciphertext)
+    assert stored["tools"] == ["get_conversation_history"]
+    assert secrets.decrypt_text(runs[0].api_key_ciphertext) == "sk-bot-trigger-key"
+
+
+@pytest.mark.integration
+async def test_bots_have_isolated_tool_configs(
+    app: Any, client: AsyncClient, test_settings: Any
+) -> None:
+    """同一会话内不同 Bot 的工具配置互不影响。"""
+    alice = await _register(client, "aliceiso")
+    bob = await _register(client, "bobiso")
+    conversation_id = await _create_group(client, alice, [bob["user"]["id"]])
+
+    async def make_bot(name: str, tools: list[str]) -> uuid.UUID:
+        resp = await client.post(
+            f"{API}/bots",
+            json={"name": name, "provider": "ollama", "tools": tools},
+            headers=alice["headers"],
+        )
+        assert resp.status_code == 201, resp.text
+        return uuid.UUID(resp.json()["id"])
+
+    bot_a = await make_bot("工具A", ["echo"])
+    bot_b = await make_bot("工具B", ["calculator"])
+    await _bind(client, alice, conversation_id, bot_a, trigger="all")
+    await _bind(client, alice, conversation_id, bot_b, trigger="all")
+
+    response = await client.post(
+        f"{API}/conversations/{conversation_id}/messages",
+        json={"client_msg_id": "iso-1", "kind": "text", "content": _envelope_v2()},
+        headers=alice["headers"],
+    )
+    assert response.status_code == 201, response.text
+
+    secrets = AISecretBox(test_settings)
+    runs_a = await _runs(bot_a)
+    runs_b = await _runs(bot_b)
+    assert len(runs_a) == 1
+    assert len(runs_b) == 1
+    assert secrets.decrypt_json(runs_a[0].input_ciphertext)["tools"] == ["echo"]
+    assert secrets.decrypt_json(runs_b[0].input_ciphertext)["tools"] == ["calculator"]
