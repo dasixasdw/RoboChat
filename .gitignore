@@ -77,3 +77,7 @@ apps/desktop/src-tauri/binaries/
 deploy/tls/*.key
 deploy/tls/*.crt
 apps/desktop/sidecar/tcp-tls/ca.crt
+
+# 课程要求文档仅本地保留，不上传
+计算机网络实验课程设计_*.docx
+
