@@ -13,7 +13,9 @@ import type { AnyWSEvent, OutgoingEventInit } from '@robochat/ws-protocol';
 import { create } from 'zustand';
 
 import { getAccessToken } from '../../auth/store';
-import { WS_URL } from '../../../shared/config';
+import { TCP_URL, WS_URL } from '../../../shared/config';
+import { isTauriRuntime } from '../../../shared/platform';
+import { createTcpSocketFactory } from './tcpSocket';
 
 export type RuntimeConnectionStatus = 'online' | 'offline' | 'reconnecting';
 
@@ -142,8 +144,11 @@ export async function startRuntime(userId: string, deps: RuntimeDeps): Promise<v
   socketStatus = 'idle';
   useRuntimeStore.setState({ status: recomputeStatus() });
 
+  // B 路线：Tauri 壳内走自定义 TCP；浏览器/测试环境保留 WebSocket。
+  const useTcp = isTauriRuntime();
   socket = new ChatSocket({
-    url: WS_URL,
+    url: useTcp ? TCP_URL : WS_URL,
+    webSocketFactory: useTcp ? createTcpSocketFactory() : undefined,
     getToken: () => getAccessToken(),
     onEvent: (event) => {
       if (gen !== generation) return; // 代次保护：旧 runtime 事件丢弃

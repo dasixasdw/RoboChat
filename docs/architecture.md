@@ -22,7 +22,7 @@ RoboChat 是一个**桌面端聊天应用**：同一套会话/消息模型既承
 | 账号 | 注册 / 登录 / 刷新令牌 / 登出；单端登录（多端登录仅预留） |
 | 会话 | 单聊、Bot 会话；会话列表、置顶、未读数、会话内成员展示 |
 | 消息 | 文本收发、本地缓存、离线增量补拉、发送状态（发送中/失败重试） |
-| 实时 | WebSocket 长连接、心跳、断线重连、重连后增量同步 |
+| 实时 | 桌面端自定义 TCP 长连接（长度前缀帧 + zlib），浏览器 WebSocket；心跳、断线重连、重连后增量同步 |
 | Bot/AI | Bot 管理（名称/头像/模型/System Prompt/采样参数）、会话内触发、**流式回复**、AI 运行记录与错误提示 |
 | 桌面端 | 可安装的 Tauri 包（Windows 优先）、系统通知、托盘、基础设置 |
 | 工程底座 | Monorepo、契约生成与漂移校验、CI、Docker Compose 开发环境、Alembic 迁移、测试骨架 |
@@ -65,7 +65,7 @@ RoboChat 是一个**桌面端聊天应用**：同一套会话/消息模型既承
 | ORM/迁移 | SQLAlchemy 2.0（async）+ asyncpg + Alembic | 异步、成熟；迁移可纳入 CI |
 | 数据库 | PostgreSQL 16+ | JSONB 存消息内容、行锁分配会话序号、事务可靠 |
 | 缓存/总线 | Redis 7+ | 在线状态、Pub/Sub 跨实例投递、限流、幂等缓存、流式状态 |
-| 实时通道 | 原生 WebSocket + 自定义事件信封（v1） | 协议完全可控、可测试；REST 与 WS 分工清晰 |
+| 实时通道 | 桌面端自定义 TCP 帧协议（[tcp-protocol.md](tcp-protocol.md)），浏览器 WebSocket；共用事件信封（v1） | 传输可控、可测试；协议与业务解耦，REST 与实时分工清晰 |
 | 任务队列 | 先 `TaskQueue` 接口 + 进程内实现；扩容换 ARQ/Taskiq | 首版不引入额外中间件；接口化保证后续无痛替换 |
 | 对象存储 | `StorageProvider` 接口：本地磁盘（dev）/ S3 兼容（prod） | 附件能力放 M3，但接口先定 |
 | LLM 接入 | Provider 适配器：OpenAI 兼容（DeepSeek/Qwen/OpenAI/vLLM）、Anthropic、Ollama | 一套接口覆盖云端与本地模型，配置驱动 |

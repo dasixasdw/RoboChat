@@ -52,6 +52,7 @@ vi.mock('../../features/auth/store', () => {
 });
 
 vi.mock('../../shared/platform', () => ({
+  isTauriRuntime: () => false,
   getPlatform: () => ({
     kind: 'web',
     storage: {

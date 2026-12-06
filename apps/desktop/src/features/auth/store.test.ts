@@ -14,6 +14,7 @@ vi.mock('../../shared/platform', () => {
     storage,
   };
   return {
+    isTauriRuntime: () => false,
     getPlatform: () => ({
       kind: 'web' as const,
       storage: {

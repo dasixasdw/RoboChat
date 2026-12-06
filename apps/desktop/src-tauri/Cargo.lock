@@ -2767,11 +2767,13 @@ dependencies = [
 name = "robochat-desktop"
 version = "1.0.0"
 dependencies = [
+ "flate2",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-notification",
+ "tokio",
 ]
 
 [[package]]

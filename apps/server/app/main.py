@@ -43,6 +43,7 @@ from app.modules.files import FileService
 from app.modules.presence import reset_presence_service
 from app.modules.realtime import register_event_handlers, unregister_event_handlers
 from app.modules.realtime.manager import get_connection_manager
+from app.modules.realtime.tcp import start_tcp_server
 from app.modules.users.principal import UserPrincipalProvider
 
 logger = structlog.get_logger(__name__)
@@ -143,6 +144,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             max_connections_per_user=app_settings.ws_max_connections_per_user
         )
         app.state.connection_manager = get_connection_manager()
+
+        tcp_server: asyncio.Server | None = None
+        if app_settings.tcp_enabled:
+            try:
+                tcp_server = await start_tcp_server(app_settings)
+                app.state.tcp_server = tcp_server
+            except OSError as exc:
+                logger.error("tcp_server_start_failed", error=str(exc))
         app.state.event_bus = get_event_bus()
 
         logger.info(
@@ -160,6 +169,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await ai_worker.stop()
             if ai_event_bridge is not None:
                 await ai_event_bridge.stop()
+            if tcp_server is not None:
+                tcp_server.close()
+                await tcp_server.wait_closed()
             if cleanup_task is not None:
                 cleanup_task.cancel()
                 with suppress(asyncio.CancelledError):

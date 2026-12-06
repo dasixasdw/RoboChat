@@ -19,6 +19,7 @@
 //!    从根上避免"只有管理员能启动"的循环。
 
 mod secure_store;
+mod tcp_client;
 
 #[cfg(windows)]
 mod windows_support {
@@ -361,7 +362,11 @@ pub fn run() {
         tauri::Builder::default()
             // M3-NOTIFY-2：桌面系统通知（WebView2 不实现 Web Notification API）
             .plugin(tauri_plugin_notification::init())
+            .manage(tcp_client::TcpState::default())
             .invoke_handler(tauri::generate_handler![
+                tcp_client::tcp_connect,
+                tcp_client::tcp_send,
+                tcp_client::tcp_close,
                 secure_store::secure_storage_available,
                 secure_store::secure_storage_get,
                 secure_store::secure_storage_set,

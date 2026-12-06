@@ -7,3 +7,20 @@ export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || DEFAULT_API_BAS
 
 export const WS_URL =
   import.meta.env.VITE_WS_URL || `${API_BASE_URL.replace(/^http/, 'ws')}/ws`;
+
+const DEFAULT_TCP_PORT = '8001';
+
+/** 从 HTTP(S) base URL 推导 TCP 地址：同主机 + 默认 8001 端口。 */
+export function deriveTcpUrl(apiBaseUrl: string, port: string = DEFAULT_TCP_PORT): string {
+  try {
+    const url = new URL(apiBaseUrl);
+    return `${url.hostname}:${port}`;
+  } catch {
+    return `127.0.0.1:${port}`;
+  }
+}
+
+/** 自定义 TCP 传输地址（`host:port`）；Tauri 壳内使用。 */
+export const TCP_URL =
+  import.meta.env.VITE_TCP_URL ||
+  deriveTcpUrl(API_BASE_URL, import.meta.env.VITE_TCP_PORT || DEFAULT_TCP_PORT);

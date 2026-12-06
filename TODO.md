@@ -295,6 +295,15 @@
 
 ## M3 · 可用性加固与发布（🚧 群聊/限流/审计/通知主体完成；会话内文件细节、自动更新、托盘与发布加固待做）
 
+### 传输层 · B 路线（✅ 2026-12-06：自定义 TCP Socket）
+
+- [x] 服务端 `realtime/frame.py`：5 字节头（`len:u32 + flags:u8`），zlib 压缩、半包/粘包、超长帧与压缩炸弹防护
+- [x] 服务端 `realtime/tcp.py`：`asyncio.start_server` 监听 8001，与 WS 共用 `run_transport_session`（鉴权/路由/限流/广播/在线状态）
+- [x] 桌面 Rust `tcp_client.rs`：`tcp_connect/tcp_send/tcp_close` + `tcp://open|frame|close` 事件，编解码与压缩
+- [x] 前端 `tcpSocket.ts`：Tauri TCP ↔ `WebSocketLike` 适配；Tauri 壳内自动切 TCP，浏览器/测试保留 WS
+- [x] 测试：帧单元测试、TCP 集成测试（鉴权/粘包/压缩/回执/广播）、Rust 编解码、前端适配
+- [x] 部署：compose 映射 8001、`TCP_ENABLED/TCP_PORT`、客户端 `VITE_TCP_URL`，协议文档 `docs/tcp-protocol.md`
+
 ### M3-GROUP · 群聊（✅ 2026-12-05：服务端 + 客户端）
 
 - [x] M3-GROUP-1 群会话创建、成员邀请/移除、群主/管理员角色校验
@@ -847,8 +856,8 @@ ruff / mypy / contracts:check 全通过。
   `20261204_1500_sender_identity`，消除 PG `varchar(32)` 失败与双 head。
 
 **验证快照**
-- 后端 `pytest`：**252 tests / 48 个测试文件**；`ruff check` / `ruff format --check` / `mypy` 通过。
-- 前端 `apps/desktop`：**51 个测试文件 / 463 tests**；`tsc` / `eslint` 通过。
+- 后端 `pytest`：**269 tests / 50 个测试文件**；`ruff check` / `ruff format --check` / `mypy` 通过。
+- 前端 `apps/desktop`：**53 个测试文件 / 469 tests**；`tsc` / `eslint` 通过。
 - 主分支 CI：最近一次完整跑 **8/8 success**；本轮收尾提交由 CI 复验。
 - 迁移：单头 `20261205_1200_audit_logs`；SQLite 上 `upgrade → downgrade -1 → upgrade` 通过。
 - 契约：`contracts:check` 无漂移。

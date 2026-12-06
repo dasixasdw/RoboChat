@@ -15,6 +15,7 @@ vi.mock('../../shared/platform', () => {
   };
   const state = globalState.__aiPlatformMock;
   return {
+    isTauriRuntime: () => false,
     getPlatform: () => ({
       kind: 'web' as const,
       secure: {

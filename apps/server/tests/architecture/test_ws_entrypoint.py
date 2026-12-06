@@ -26,7 +26,7 @@ def test_default_deploy_does_not_expose_experimental_gateway() -> None:
     for relative in ("deploy/compose.dev.yml", "deploy/compose.prod.yml"):
         text = (ROOT / relative).read_text(encoding="utf-8").lower()
         assert "gateway" not in text, f"{relative} 不应包含实验性 gateway"
-        assert "8001" not in text, f"{relative} 不应暴露 gateway 端口 8001"
+        assert "apps/gateway" not in text, f"{relative} 不应引用实验性 gateway 源码"
 
 
 def test_release_workflow_does_not_ship_gateway() -> None:
