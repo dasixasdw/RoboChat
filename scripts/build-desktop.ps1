@@ -172,6 +172,10 @@ if ($Sign -or $effectiveThumbprint) {
     }
 }
 
+# TCP TLS 代理（Go，含内置 CA）——必须在 Tauri 打包前生成 sidecar 资源
+Write-Step '构建 TCP TLS 代理（Go）'
+& (Join-Path $PSScriptRoot 'build-tcp-tls.ps1')
+
 # ---------------------------------------------------------------------------
 # 2. 构建
 # ---------------------------------------------------------------------------

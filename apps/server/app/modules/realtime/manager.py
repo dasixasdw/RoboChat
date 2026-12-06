@@ -15,14 +15,16 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import structlog
-from fastapi import WebSocket
+
+from app.modules.realtime.transport import JsonSender
 
 logger = structlog.get_logger(__name__)
 
 
 @dataclass(eq=False)
 class Connection:
-    websocket: WebSocket
+    #: 传输实现：WebSocket 或自定义 TCP（只需实现 send_json）
+    transport: JsonSender
     user_id: uuid.UUID
     connection_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     #: 各会话最近一次 typing.start 的时间戳（monotonic），用于限流；不落库
@@ -37,7 +39,7 @@ class Connection:
         """串行化同一连接的写操作（WebSocket 不支持并发写）。"""
         async with self._send_lock:
             await asyncio.wait_for(
-                self.websocket.send_json(payload), timeout=self.send_timeout_seconds
+                self.transport.send_json(payload), timeout=self.send_timeout_seconds
             )
 
     def allow_event(self, *, limit_per_second: int, now: float | None = None) -> bool:

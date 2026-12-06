@@ -20,6 +20,7 @@ vi.mock('../auth/api', () => ({
 }));
 
 vi.mock('../../shared/platform', () => ({
+  isTauriRuntime: () => false,
   getPlatform: () => ({
     kind: 'web',
     storage: {

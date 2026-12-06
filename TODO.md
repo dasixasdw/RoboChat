@@ -59,6 +59,10 @@
   - [x] M1-MSG-4 已读：更新 `conversation_members.last_read_seq`，返回会话未读数
   - [x] M1-MSG-5 消息领域事件（`message.created` / `message.read`）供 `realtime` 与 `sync` 消费
   - [x] M1-MSG-6 测试：seq 连续无空洞、幂等、分页边界、未成员 403
+  - [x] M1-MSG-7 撤回实时可见（2026-12-06）：服务端新增 `message.recalled` WS 事件
+        （撤回不产生新 seq，`/sync/after` 补不到，必须主动广播）；客户端收到后把本地缓存改成
+        `status=recalled` 并显示「[消息已撤回]」；消息气泡新增撤回入口（自己、120s 内）；
+        新增 2 个 WS 集成用例 + 客户端应用撤回用例
 - **验收**：重复 `client_msg_id` 只入库一次；同一会话 `seq` 连续唯一；分页不重不漏。
 
 ### M1-RT · realtime 业务事件（✅ 已完成）
@@ -143,6 +147,10 @@
   - [x] M1-UI-4 本地缓存：`client-core` 缓存 + 冷启动先渲染本地历史，再 `/sync/state` + `/sync/after` 增量
   - [x] M1-UI-5 401 自动刷新：access token 过期时静默续期并重放请求（含登录失效提示）
   - [x] M1-UI-6 连接状态：在线/离线/重连中提示；断线发送进 outbox，恢复后按序补发
+  - [x] M1-UI-6b 网络延迟监测（2026-12-06）：心跳 `ping` 带 nonce、`pong` 回显后算 RTT
+        （最近 5 次滑动平均），连接徽标显示 `在线 · 42ms` 并按阈值配色（<100 绿 / <300 琥珀 / ≥300 红）；
+        60s 无 pong 触发看门狗主动断开重连（半开连接自愈），与 `docs/protocol.md` 的描述对齐
+  - [x] M1-UI-6c 已读回执展示（2026-12-06）：消费 `receipt.read`，只给「我最新一条」消息标「已读」
   - [x] M1-UI-7 联系人/新建会话：用户搜索 → 创建单聊；支持输入用户 ID 兜底
   - [x] M1-UI-8 加密设置 / 算法切换：密钥初始化、公钥上报、成员公钥拉取、ML-KEM/PolarLAC 切换
   - [x] M1-UI-9 组件测试（vitest + testing-library）：消息去重、发送状态、缓存、真实 ML-KEM/PolarLAC、算法切换
@@ -294,6 +302,15 @@
 ---
 
 ## M3 · 可用性加固与发布（🚧 群聊/限流/审计/通知主体完成；会话内文件细节、自动更新、托盘与发布加固待做）
+
+### 传输层 · B 路线（✅ 2026-12-06：自定义 TCP Socket）
+
+- [x] 服务端 `realtime/frame.py`：5 字节头（`len:u32 + flags:u8`），zlib 压缩、半包/粘包、超长帧与压缩炸弹防护
+- [x] 服务端 `realtime/tcp.py`：`asyncio.start_server` 监听 8001，与 WS 共用 `run_transport_session`（鉴权/路由/限流/广播/在线状态）
+- [x] 桌面 Rust `tcp_client.rs`：`tcp_connect/tcp_send/tcp_close` + `tcp://open|frame|close` 事件，编解码与压缩
+- [x] 前端 `tcpSocket.ts`：Tauri TCP ↔ `WebSocketLike` 适配；Tauri 壳内自动切 TCP，浏览器/测试保留 WS
+- [x] 测试：帧单元测试、TCP 集成测试（鉴权/粘包/压缩/回执/广播）、Rust 编解码、前端适配
+- [x] 部署：compose 映射 8001、`TCP_ENABLED/TCP_PORT`、客户端 `VITE_TCP_URL`，协议文档 `docs/tcp-protocol.md`
 
 ### M3-GROUP · 群聊（✅ 2026-12-05：服务端 + 客户端）
 
@@ -453,10 +470,16 @@
 - [ ] M4-RAG-2 会话上下文与检索结果融合（引用来源）
 - [ ] M4-RAG-3 管理界面与索引重建
 
-### M4-TOOLS · 工具调用 / MCP（⬜）
+### M4-SUMMARY · 群聊总结与待办（🚧 后端结构已落地）
 
-- [ ] M4-TOOLS-1 工具注册表与 JSON Schema 参数校验
-- [ ] M4-TOOLS-2 Function Calling 循环、超时/权限/审计
+- [x] M4-SUMMARY-1 统一 Provider 上的结构化 JSON 输出（总结/待办）
+- [x] M4-SUMMARY-2 接口与返回模型、参数校验与错误码
+- [ ] M4-SUMMARY-3 桌面端入口与群成员解密消息的自动提交（客户端 UI）
+
+### M4-TOOLS · 工具调用 / MCP（🚧 本地 Function Calling 已落地）
+
+- [x] M4-TOOLS-1 工具注册表与 JSON Schema 参数校验
+- [x] M4-TOOLS-2 Function Calling 循环、轮数上限、参数/执行错误码
 - [ ] M4-TOOLS-3 MCP 客户端与外部工具接入示例
 
 ### M4-ORCH · 多 Bot 编排（⬜）
@@ -847,8 +870,8 @@ ruff / mypy / contracts:check 全通过。
   `20261204_1500_sender_identity`，消除 PG `varchar(32)` 失败与双 head。
 
 **验证快照**
-- 后端 `pytest`：**252 tests / 48 个测试文件**；`ruff check` / `ruff format --check` / `mypy` 通过。
-- 前端 `apps/desktop`：**51 个测试文件 / 463 tests**；`tsc` / `eslint` 通过。
+- 后端 `pytest`：**269 tests / 50 个测试文件**；`ruff check` / `ruff format --check` / `mypy` 通过。
+- 前端 `apps/desktop`：**53 个测试文件 / 469 tests**；`tsc` / `eslint` 通过。
 - 主分支 CI：最近一次完整跑 **8/8 success**；本轮收尾提交由 CI 复验。
 - 迁移：单头 `20261205_1200_audit_logs`；SQLite 上 `upgrade → downgrade -1 → upgrade` 通过。
 - 契约：`contracts:check` 无漂移。

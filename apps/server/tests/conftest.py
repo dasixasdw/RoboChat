@@ -67,6 +67,8 @@ def test_settings(storage_root: Path) -> Settings:
         # 旧集成测试手工建表前不启动后台 Worker；AI Worker 用例自行启动。
         ai_worker_enabled=False,
         ai_worker_poll_seconds=0.01,
+        # 默认不启 TCP 监听，避免并行/多 app 用例抢端口；TCP 用例单独开启
+        tcp_enabled=False,
         access_token_ttl_minutes=15,
         # 每个测试用独立存储目录，避免密文缓存串场
         files_storage_root=str(storage_root),

@@ -33,7 +33,7 @@ NSIS *-setup.exe（当前用户安装、免管理员）或 MSI（机器级安装
 - **M3 主体已完成**：群聊（服务端 + 客户端主体）、文件传输、会话内文件主链路、通知、usage、
   REST/WS 限流（按客户端 IP）、审计日志、事件重试/死信、请求体上限、上传配额并发控制与 sync N+1。
   自动更新、托盘角标、发布加固与部分客户端细节仍在进行。
-- **验证快照（2026-12-05）**：服务端 **252 tests**（48 个测试文件）、桌面端 **463 tests**（51 个测试文件）、
+- **验证快照（2026-12-05）**：服务端 **269 tests**（50 个测试文件）、桌面端 **469 tests**（53 个测试文件）、
   主分支 CI **8/8 success**（含 Desktop shell Rust、Contracts、E2E、E2EE）。完整任务状态见 **[TODO.md](TODO.md)**。
 
 | 已完成 | 进行中 / 待开发（详见 TODO.md） |
@@ -72,12 +72,14 @@ NSIS *-setup.exe（当前用户安装、免管理员）或 MSI（机器级安装
 | presence | 在线状态、`presence.update` 广播、在线查询 | ✅ 已完成（多实例 Redis 一致性待测） | M2-PRES |
 | bots | Bot CRUD、密钥托管、会话绑定、触发策略 | ✅ 已完成（M2-BOT） | M2-BOT |
 | audit | 审计日志：登录/注册、成员变更、撤回（best-effort，仅元数据） | ✅ 已完成（M3-OPS-2） | M3-OPS |
-| ai | Provider、上下文、流式运行、取消/重试与运行记录 | ✅ 已完成（M2-AI / M2-RUN） | M2-AI / M2-RUN |
+| ai | Provider、上下文、流式运行、取消/重试与运行记录 | ✅ 已完成（M2-AI / M2-RUN；含工具调用循环与群聊总结/待办提取） | M2-AI / M2-RUN |
 | usage | token 计量（用户/Bot/会话维度）、月度配额与 `QUOTA_EXCEEDED`、创建前预检 | 🚧 主链路完成（管理端跨用户待做） | M3-USAGE |
 | files | 文件密文缓存（内容寻址、配额、分享令牌）+ 会话内文件 | ✅ 独立文件传输 / 🚧 会话内文件主链路（link/进度/重试待补） | M3-FILES / M3-FILES-CHAT |
 | notifications | 未读聚合与 `notification.unread` 事件；桌面通知与角标 | 🚧 主链路完成（托盘角标待做） | M3-NOTIFY |
 | moderation | 内容安全钩子 | ⬜ 待开发（M4） | M4-MOD |
 
+> **实时传输（B 路线）**：桌面客户端走自定义 TCP（`8001`，帧协议见 [docs/tcp-protocol.md](docs/tcp-protocol.md)；
+> 浏览器/兼容路径仍是 `apps/server` 的 `/ws`）；
 > **WS 入口收敛（M1-RT-6）**：正式唯一的 WebSocket 入口是 `apps/server` 的 `/ws`；
 > `apps/gateway`（Rust WS 网关）改为**实验性原型**：必须显式设置 `ROBOCHAT_GATEWAY_EXPERIMENTAL=1` 才能启动、
 > 默认只监听本机、不参与 Release/默认部署，**禁止与正式入口同时对外暴露**。
@@ -128,7 +130,7 @@ NSIS *-setup.exe（当前用户安装、免管理员）或 MSI（机器级安装
 | 服务端 | Python 3.13 + FastAPI + Pydantic v2 + SQLAlchemy 2（async）+ Alembic |
 | 数据库 | PostgreSQL 16+（开发体验可用 SQLite） |
 | 缓存 / 总线 | Redis 7+（不可用时自动降级） |
-| 实时通信 | 原生 WebSocket + 自定义事件协议 v1 |
+| 实时通信 | 桌面端：全站 HTTPS + 自定义 TCP Socket（TLS 1.3 / X25519MLKEM768）；Web/兼容：原生 WebSocket |
 | 契约生成 | openapi-typescript（REST）+ JSON Schema → TypeScript（WS） |
 | AI 接入（M2） | OpenAI 兼容协议（DeepSeek/Qwen/OpenAI/vLLM 等），本地 Ollama 兜底 |
 | CI | GitHub Actions：服务端 / 前端 / 契约 / Windows 桌面构建 |

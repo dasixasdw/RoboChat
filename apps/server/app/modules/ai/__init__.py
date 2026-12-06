@@ -15,7 +15,8 @@ from app.modules.ai.events import (
 from app.modules.ai.principal import AI_PRINCIPAL_ID, AI_PRINCIPAL_NAME
 from app.modules.ai.repository import AIRunRepository
 from app.modules.ai.schemas import AIRunMessage, BotRunCreateRequest
-from app.modules.ai.service import AIChatService, AIRunService
+from app.modules.ai.service import AIChatService, AIFeatureService, AIRunService
+from app.modules.ai.tools import ToolRegistry, get_default_tool_registry
 
 __all__ = [
     "AI_PRINCIPAL_ID",
@@ -27,6 +28,7 @@ __all__ = [
     "AIChatService",
     "AIDeltaPayload",
     "AIFailedPayload",
+    "AIFeatureService",
     "AIFinalizeRequiredPayload",
     "AIFinalizedPayload",
     "AIRunMessage",
@@ -35,4 +37,6 @@ __all__ = [
     "BotContextItem",
     "BotRunCreateRequest",
     "BotSpec",
+    "ToolRegistry",
+    "get_default_tool_registry",
 ]

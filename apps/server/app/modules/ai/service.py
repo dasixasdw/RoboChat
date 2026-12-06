@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,13 +29,20 @@ from app.modules.ai.repository import AIRunRepository
 from app.modules.ai.schemas import (
     AIChatOut,
     AIChatRequest,
+    AIFeatureRequest,
+    AIMessage,
     AIRunCreateRequest,
     AIRunFinalizeRequest,
     AIRunListOut,
     AIRunOut,
+    AITool,
     BotRunCreateRequest,
+    GroupSummaryOut,
+    TodoExtractionOut,
+    TodoItem,
 )
 from app.modules.ai.secrets import AISecretBox
+from app.modules.ai.tools import ToolCallRunner, ToolRegistry, get_default_tool_registry
 from app.modules.conversations import ConversationService
 from app.modules.messages import MessageService
 from app.modules.usage import UsageService
@@ -43,9 +52,15 @@ from app.modules.users import User
 class AIChatService:
     """校验请求边界并调用 Provider；不持久化 API Key 或聊天正文。"""
 
-    def __init__(self, settings: Settings, providers: ProviderRegistry | None = None) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        providers: ProviderRegistry | None = None,
+        tools: ToolRegistry | None = None,
+    ) -> None:
         self._settings = settings
         self._providers = providers or ProviderRegistry(settings)
+        self._tools = tools or get_default_tool_registry()
 
     def _validate(self, request: AIChatRequest) -> None:
         if len(request.messages) > self._settings.ai_max_messages:
@@ -57,7 +72,10 @@ class AIChatService:
 
     async def complete(self, request: AIChatRequest, api_key: str | None) -> AIChatOut:
         self._validate(request)
-        return await self._providers.build(self._settings.ai_provider).complete(request, api_key)
+        provider = self._providers.build(self._settings.ai_provider)
+        if request.tools:
+            return await ToolCallRunner(self._tools, self._settings).run(request, api_key, provider)
+        return await provider.complete(request, api_key)
 
     async def open_stream(
         self,
@@ -67,6 +85,200 @@ class AIChatService:
         self._validate(request)
         provider = self._providers.build(self._settings.ai_provider)
         return provider.stream_texts(request, api_key)
+
+    def list_tools(self) -> list[AITool]:
+        return self._tools.specs()
+
+
+_FEATURE_ROLE_MAP = {
+    "system": "系统",
+    "user": "用户",
+    "assistant": "助手",
+    "bot": "Bot",
+}
+
+_SUMMARY_PROMPT = (
+    "你是群聊总结助手。请基于下面的聊天记录输出一个 JSON 对象，不要输出任何其他文字。"
+    '字段为：{"summary": "一段式总结", "title": "简短标题", '
+    '"key_points": ["要点1", "要点2"], "action_items": ["行动项1", "行动项2"]}。'
+    "summary 必填；key_points 与 action_items 没有则为空数组。"
+)
+
+_TODO_PROMPT = (
+    "你是待办事项提取助手。请从下面的聊天记录中提取明确的待办事项，只输出 JSON 对象，"
+    "不要输出任何其他文字。字段为："
+    '{"todos": [{"content": "事项内容", "assignee": "负责人或 null", '
+    '"due": "截止时间或 null", "priority": "low|medium|high 或 null"}]}。'
+    "没有待办则返回空数组。"
+)
+
+
+class AIFeatureService:
+    """群聊总结与待办提取：用统一 Provider 调用 + 结构化 JSON 解析。"""
+
+    def __init__(
+        self,
+        session: AsyncSession,
+        settings: Settings,
+        providers: ProviderRegistry | None = None,
+    ) -> None:
+        self._session = session
+        self._settings = settings
+        self._providers = providers or ProviderRegistry(settings)
+        self._conversations = ConversationService(session)
+
+    async def summarize(
+        self, *, user: User, payload: AIFeatureRequest, api_key: str | None
+    ) -> GroupSummaryOut:
+        return await self._run(
+            user=user,
+            payload=payload,
+            api_key=api_key,
+            prompt=_SUMMARY_PROMPT,
+            parser=self._parse_summary,
+        )
+
+    async def extract_todos(
+        self, *, user: User, payload: AIFeatureRequest, api_key: str | None
+    ) -> TodoExtractionOut:
+        return await self._run(
+            user=user,
+            payload=payload,
+            api_key=api_key,
+            prompt=_TODO_PROMPT,
+            parser=self._parse_todos,
+        )
+
+    def _build_messages(self, payload: AIFeatureRequest, prompt: str) -> list[AIMessage]:
+        """把聊天记录封装成单条 user 消息，并优先保留最近内容。"""
+        records = [(raw, raw.content.strip()) for raw in payload.messages if raw.content.strip()]
+        if not records:
+            raise AppError(
+                ErrorCode.VALIDATION_ERROR,
+                "聊天记录不能为空",
+                status_code=422,
+            )
+
+        header = "聊天记录如下：\n"
+        max_budget = min(
+            32_000,
+            self._settings.ai_context_max_chars - len(prompt) - len(header) - 2,
+        )
+        if max_budget <= 0:
+            raise AppError(
+                ErrorCode.CONTEXT_TOO_LONG,
+                "上下文预算不足，无法生成结构化 AI 功能输入",
+                status_code=422,
+            )
+
+        selected_reversed: list[str] = []
+        used_chars = 0
+        for raw, content in reversed(records):
+            label = _FEATURE_ROLE_MAP.get(raw.role, "未知")
+            prefix = f"{label}: "
+            cost = len(prefix) + len(content) + 1
+            remaining = max_budget - used_chars
+            if cost > remaining:
+                if not selected_reversed and remaining > len(prefix):
+                    available = remaining - len(prefix) - 1
+                    selected_reversed.append(f"{prefix}…{content[-available:]}")
+                break
+            selected_reversed.append(f"{prefix}{content}")
+            used_chars += cost
+
+        transcript = header + "\n".join(reversed(selected_reversed))
+        return [
+            AIMessage(role="system", content=prompt),
+            AIMessage(role="user", content=transcript),
+        ]
+
+    async def _run(
+        self,
+        *,
+        user: User,
+        payload: AIFeatureRequest,
+        api_key: str | None,
+        prompt: str,
+        parser: Any,
+    ) -> Any:
+        if payload.conversation_id is not None:
+            await self._conversations.require_member(
+                user=user, conversation_id=payload.conversation_id, action="message.read"
+            )
+        provider_name = payload.provider or self._settings.ai_provider
+        self._providers.build(provider_name)
+        if provider_name != "ollama" and not (api_key or "").strip():
+            raise AppError(ErrorCode.PROVIDER_ERROR, "请先输入 AI API Key", status_code=400)
+
+        request = AIChatRequest(
+            messages=self._build_messages(payload, prompt),
+            model=payload.model,
+            temperature=payload.temperature,
+            stream=False,
+        )
+        out = await self._providers.build(provider_name).complete(request, api_key)
+        return parser(out.content)
+
+    @staticmethod
+    def _parse_json(content: str) -> dict[str, Any]:
+        text = content.strip()
+        if text.startswith("```"):
+            text = text.strip("`")
+            if text.startswith("json"):
+                text = text[4:]
+        try:
+            parsed = json.loads(text)
+        except json.JSONDecodeError:
+            start = text.find("{")
+            end = text.rfind("}")
+            if start == -1 or end == -1 or end <= start:
+                raise AppError(
+                    ErrorCode.AI_FEATURE_ERROR,
+                    "模型没有返回合法的 JSON 对象",
+                    status_code=502,
+                ) from None
+            try:
+                parsed = json.loads(text[start : end + 1])
+            except json.JSONDecodeError as exc:
+                raise AppError(
+                    ErrorCode.AI_FEATURE_ERROR,
+                    "模型返回的 JSON 无法解析",
+                    status_code=502,
+                ) from exc
+        if not isinstance(parsed, dict):
+            raise AppError(ErrorCode.AI_FEATURE_ERROR, "模型返回的 JSON 不是对象", status_code=502)
+        return parsed
+
+    @classmethod
+    def _parse_summary(cls, content: str) -> GroupSummaryOut:
+        try:
+            return GroupSummaryOut.model_validate(cls._parse_json(content))
+        except AppError:
+            raise
+        except Exception as exc:
+            raise AppError(
+                ErrorCode.AI_FEATURE_ERROR, f"总结结果格式不合法: {exc}", status_code=502
+            ) from exc
+
+    @classmethod
+    def _parse_todos(cls, content: str) -> TodoExtractionOut:
+        try:
+            data = cls._parse_json(content)
+            raw_items = data.get("todos")
+            if not isinstance(raw_items, list):
+                raise AppError(
+                    ErrorCode.AI_FEATURE_ERROR,
+                    "待办结果缺少 todos 数组",
+                    status_code=502,
+                )
+            items = [TodoItem.model_validate(item) for item in raw_items]
+            return TodoExtractionOut(todos=items)
+        except AppError:
+            raise
+        except Exception as exc:
+            raise AppError(
+                ErrorCode.AI_FEATURE_ERROR, f"待办结果格式不合法: {exc}", status_code=502
+            ) from exc
 
 
 class AIRunService:
@@ -171,6 +383,10 @@ class AIRunService:
                 "Bot 未配置 AI API Key",
                 status_code=400,
             )
+        tools = payload.tools or bot.tools
+        serialized_tools = (
+            [tool.model_dump(mode="json") for tool in tools] if tools is not None else []
+        )
 
         if payload.messages is not None:
             request_payload = AIRunCreateRequest(
@@ -186,6 +402,7 @@ class AIRunService:
                 "model": model,
                 "temperature": request.temperature,
                 "context_source": "request",
+                "tools": serialized_tools,
             }
         else:
             context_messages = 0
@@ -197,6 +414,7 @@ class AIRunService:
                 "context_source": "bot_crypto",
                 "system_prompt": payload.system_prompt or bot.system_prompt,
                 "context_limit": payload.context_limit,
+                "tools": serialized_tools,
             }
 
         encrypted_input = self._secrets.encrypt_json(stored)

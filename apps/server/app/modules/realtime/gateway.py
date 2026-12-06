@@ -62,14 +62,15 @@ from app.modules.realtime.schemas import (
     TypingStartClientEvent,
     TypingStopClientEvent,
 )
+from app.modules.realtime.transport import JsonTransport, WebSocketTransport
 from app.modules.users import UserOut, UserService
 
 logger = structlog.get_logger(__name__)
 
 
-async def _close(websocket: WebSocket, code: int, reason: str) -> None:
-    with contextlib.suppress(RuntimeError):  # 连接已关闭
-        await websocket.close(code=code, reason=reason)
+async def _close(transport: JsonTransport, code: int, reason: str) -> None:
+    with contextlib.suppress(Exception):  # 连接已关闭
+        await transport.close(code=code, reason=reason)
 
 
 async def _load_authenticated_user(settings: Settings, token: str) -> UserOut:
@@ -85,21 +86,26 @@ async def _load_authenticated_user(settings: Settings, token: str) -> UserOut:
 
 
 async def handle_connection(websocket: WebSocket, settings: Settings) -> None:
-    """处理一条 WS 连接的完整生命周期（由 api/ws.py 调用）。"""
+    """WebSocket 入口：升级后交给通用会话循环。"""
     await websocket.accept()
+    await run_transport_session(WebSocketTransport(websocket), settings)
+
+
+async def run_transport_session(transport: JsonTransport, settings: Settings) -> None:
+    """处理一条实时连接的完整生命周期（WebSocket 与 TCP 共用）。"""
     manager = get_connection_manager()
 
     # ---------------- 1. 握手：5 秒内必须发 auth ----------------
     try:
         raw = await asyncio.wait_for(
-            websocket.receive_json(),
+            transport.receive_json(),
             timeout=settings.ws_handshake_timeout_seconds,
         )
     except TimeoutError:
         logger.info("ws_auth_timeout")
-        await _close(websocket, WS_CLOSE_AUTH_TIMEOUT, "auth timeout")
+        await _close(transport, WS_CLOSE_AUTH_TIMEOUT, "auth timeout")
         return
-    except WebSocketDisconnect:
+    except (WebSocketDisconnect, asyncio.IncompleteReadError, ConnectionError):
         return
     except RuntimeError:
         return
@@ -107,16 +113,16 @@ async def handle_connection(websocket: WebSocket, settings: Settings) -> None:
     try:
         event = parse_client_event(raw)
     except WSProtocolError as exc:
-        await _safe_send(websocket, dump(error_event(exc.code, exc.message)))
-        await _close(websocket, WS_CLOSE_PROTOCOL_ERROR, "invalid frame")
+        await _safe_send(transport, dump(error_event(exc.code, exc.message)))
+        await _close(transport, WS_CLOSE_PROTOCOL_ERROR, "invalid frame")
         return
 
     if not isinstance(event, AuthClientEvent):
         await _safe_send(
-            websocket,
+            transport,
             dump(error_event(ErrorCode.UNAUTHORIZED, "首帧必须是 auth 事件")),
         )
-        await _close(websocket, WS_CLOSE_AUTH_FAILED, "auth required")
+        await _close(transport, WS_CLOSE_AUTH_FAILED, "auth required")
         return
 
     # ---------------- 2. 鉴权 ----------------
@@ -124,7 +130,7 @@ async def handle_connection(websocket: WebSocket, settings: Settings) -> None:
         user = await _load_authenticated_user(settings, event.data.token)
     except TokenError as exc:
         await _safe_send(
-            websocket,
+            transport,
             dump(
                 error_event(
                     ErrorCode.UNAUTHORIZED,
@@ -134,32 +140,32 @@ async def handle_connection(websocket: WebSocket, settings: Settings) -> None:
                 )
             ),
         )
-        await _close(websocket, WS_CLOSE_AUTH_FAILED, "invalid token")
+        await _close(transport, WS_CLOSE_AUTH_FAILED, "invalid token")
         return
     except AppError as exc:
         await _safe_send(
-            websocket,
+            transport,
             dump(error_event(exc.code, exc.message, reply_to=event.id)),
         )
-        await _close(websocket, WS_CLOSE_AUTH_FAILED, "auth failed")
+        await _close(transport, WS_CLOSE_AUTH_FAILED, "auth failed")
         return
     except Exception:
         logger.exception("ws_auth_unexpected_error")
         await _safe_send(
-            websocket,
+            transport,
             dump(error_event(ErrorCode.INTERNAL_ERROR, "服务内部错误")),
         )
-        await _close(websocket, WS_CLOSE_AUTH_FAILED, "auth failed")
+        await _close(transport, WS_CLOSE_AUTH_FAILED, "auth failed")
         return
 
     connection = Connection(
-        websocket=websocket,
+        transport=transport,
         user_id=user.id,
         send_timeout_seconds=settings.ws_send_timeout_seconds,
     )
     if not manager.register(connection):
         await _safe_send(
-            websocket,
+            transport,
             dump(
                 error_event(
                     ErrorCode.RATE_LIMITED,
@@ -168,7 +174,7 @@ async def handle_connection(websocket: WebSocket, settings: Settings) -> None:
                 )
             ),
         )
-        await _close(websocket, 1013, "too many connections")
+        await _close(transport, 1013, "too many connections")
         return
     presence = get_presence_service(settings)
     with contextlib.suppress(Exception):
@@ -178,9 +184,9 @@ async def handle_connection(websocket: WebSocket, settings: Settings) -> None:
     try:
         await connection.send_json(dump(auth_ok_event(user=user, settings=settings)))
         while True:
-            raw = await websocket.receive_json()
+            raw = await transport.receive_json()
             await _dispatch(connection, raw, settings)
-    except WebSocketDisconnect:
+    except (WebSocketDisconnect, asyncio.IncompleteReadError, ConnectionError):
         logger.info("ws_client_disconnected", user_id=str(user.id))
     except RuntimeError:
         pass
@@ -207,9 +213,9 @@ async def _mark_offline_if_last_connection(
     return True
 
 
-async def _safe_send(websocket: WebSocket, payload: dict[str, object]) -> None:
+async def _safe_send(transport: JsonTransport, payload: dict[str, object]) -> None:
     with contextlib.suppress(Exception):
-        await websocket.send_json(payload)
+        await transport.send_json(payload)
 
 
 async def _dispatch(connection: Connection, raw: object, settings: Settings) -> None:
@@ -417,4 +423,4 @@ def _enforce_typing_rate(
     connection.typing_marks[conversation_id] = now
 
 
-__all__ = ["handle_connection"]
+__all__ = ["handle_connection", "run_transport_session"]

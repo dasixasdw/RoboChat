@@ -24,6 +24,7 @@ export type WSEventV1 =
   | MessageAckServerEvent
   | MessageCreatedServerEvent
   | MessageUpdatedServerEvent
+  | MessageRecalledServerEvent
   | MessageDeltaServerEvent
   | MessageCompletedServerEvent
   | MessageFailedServerEvent
@@ -318,12 +319,10 @@ export type Type13 = 'message.updated';
  * 协议版本（当前 1）
  */
 export type V13 = number;
-export type BotId = string;
-export type Chunk = string;
 export type ConversationId5 = string;
-export type DraftId = string;
-export type Index = number;
-export type RunId3 = string;
+export type MessageId1 = string;
+export type Seq2 = number;
+export type Status2 = 'recalled';
 /**
  * 事件 ID（ULID/UUID）
  */
@@ -336,13 +335,17 @@ export type ReplyTo13 = string | null;
  * 发送方毫秒时间戳（仅观测，排序用 seq）
  */
 export type Ts13 = number;
-export type Type14 = 'message.delta';
+export type Type14 = 'message.recalled';
 /**
  * 协议版本（当前 1）
  */
 export type V14 = number;
-export type DraftId1 = string;
-export type RunId4 = string;
+export type BotId = string;
+export type Chunk = string;
+export type ConversationId6 = string;
+export type DraftId = string;
+export type Index = number;
+export type RunId3 = string;
 /**
  * 事件 ID（ULID/UUID）
  */
@@ -355,13 +358,32 @@ export type ReplyTo14 = string | null;
  * 发送方毫秒时间戳（仅观测，排序用 seq）
  */
 export type Ts14 = number;
-export type Type15 = 'message.completed';
+export type Type15 = 'message.delta';
 /**
  * 协议版本（当前 1）
  */
 export type V15 = number;
+export type DraftId1 = string;
+export type RunId4 = string;
+/**
+ * 事件 ID（ULID/UUID）
+ */
+export type Id18 = string;
+/**
+ * 服务端下行时回指客户端事件 id
+ */
+export type ReplyTo15 = string | null;
+/**
+ * 发送方毫秒时间戳（仅观测，排序用 seq）
+ */
+export type Ts15 = number;
+export type Type16 = 'message.completed';
+/**
+ * 协议版本（当前 1）
+ */
+export type V16 = number;
 export type Attempt = number;
-export type ConversationId6 = string;
+export type ConversationId7 = string;
 export type DraftId2 = string | null;
 export type Code = string;
 export type Detail = {
@@ -375,33 +397,6 @@ export type RunId5 = string;
 /**
  * 事件 ID（ULID/UUID）
  */
-export type Id18 = string;
-/**
- * 服务端下行时回指客户端事件 id
- */
-export type ReplyTo15 = string | null;
-/**
- * 发送方毫秒时间戳（仅观测，排序用 seq）
- */
-export type Ts15 = number;
-export type Type16 = 'message.failed';
-/**
- * 协议版本（当前 1）
- */
-export type V16 = number;
-export type ActorType = string;
-export type BotId1 = string | null;
-export type BotName = string | null;
-export type Content = string;
-export type ConversationId7 = string;
-export type DraftId3 = string;
-export type Interrupted = boolean;
-export type Model1 = string;
-export type Provider1 = string;
-export type RunId6 = string;
-/**
- * 事件 ID（ULID/UUID）
- */
 export type Id19 = string;
 /**
  * 服务端下行时回指客户端事件 id
@@ -411,14 +406,21 @@ export type ReplyTo16 = string | null;
  * 发送方毫秒时间戳（仅观测，排序用 seq）
  */
 export type Ts16 = number;
-export type Type17 = 'ai.finalize_required';
+export type Type17 = 'message.failed';
 /**
  * 协议版本（当前 1）
  */
 export type V17 = number;
+export type ActorType = string;
+export type BotId1 = string | null;
+export type BotName = string | null;
+export type Content = string;
 export type ConversationId8 = string;
-export type LastReadSeq1 = number;
-export type UserId = string;
+export type DraftId3 = string;
+export type Interrupted = boolean;
+export type Model1 = string;
+export type Provider1 = string;
+export type RunId6 = string;
 /**
  * 事件 ID（ULID/UUID）
  */
@@ -431,14 +433,14 @@ export type ReplyTo17 = string | null;
  * 发送方毫秒时间戳（仅观测，排序用 seq）
  */
 export type Ts17 = number;
-export type Type18 = 'receipt.read';
+export type Type18 = 'ai.finalize_required';
 /**
  * 协议版本（当前 1）
  */
 export type V18 = number;
 export type ConversationId9 = string;
-export type State = 'start' | 'stop';
-export type UserId1 = string;
+export type LastReadSeq1 = number;
+export type UserId = string;
 /**
  * 事件 ID（ULID/UUID）
  */
@@ -451,14 +453,14 @@ export type ReplyTo18 = string | null;
  * 发送方毫秒时间戳（仅观测，排序用 seq）
  */
 export type Ts18 = number;
-export type Type19 = 'typing';
+export type Type19 = 'receipt.read';
 /**
  * 协议版本（当前 1）
  */
 export type V19 = number;
-export type LastSeenAt = string | null;
-export type Online = boolean;
-export type UserId2 = string;
+export type ConversationId10 = string;
+export type State = 'start' | 'stop';
+export type UserId1 = string;
 /**
  * 事件 ID（ULID/UUID）
  */
@@ -471,12 +473,14 @@ export type ReplyTo19 = string | null;
  * 发送方毫秒时间戳（仅观测，排序用 seq）
  */
 export type Ts19 = number;
-export type Type20 = 'presence.update';
+export type Type20 = 'typing';
 /**
  * 协议版本（当前 1）
  */
 export type V20 = number;
-export type Reason = 'reconnect' | 'gap' | 'server_restart';
+export type LastSeenAt = string | null;
+export type Online = boolean;
+export type UserId2 = string;
 /**
  * 事件 ID（ULID/UUID）
  */
@@ -489,15 +493,12 @@ export type ReplyTo20 = string | null;
  * 发送方毫秒时间戳（仅观测，排序用 seq）
  */
 export type Ts20 = number;
-export type Type21 = 'sync.required';
+export type Type21 = 'presence.update';
 /**
  * 协议版本（当前 1）
  */
 export type V21 = number;
-export type ActorId = string;
-export type ConversationId10 = string;
-export type MemberIds = string[];
-export type Role = string;
+export type Reason = 'reconnect' | 'gap' | 'server_restart';
 /**
  * 事件 ID（ULID/UUID）
  */
@@ -510,11 +511,15 @@ export type ReplyTo21 = string | null;
  * 发送方毫秒时间戳（仅观测，排序用 seq）
  */
 export type Ts21 = number;
-export type Type22 = 'conversation.member.joined';
+export type Type22 = 'sync.required';
 /**
  * 协议版本（当前 1）
  */
 export type V22 = number;
+export type ActorId = string;
+export type ConversationId11 = string;
+export type MemberIds = string[];
+export type Role = string;
 /**
  * 事件 ID（ULID/UUID）
  */
@@ -527,7 +532,7 @@ export type ReplyTo22 = string | null;
  * 发送方毫秒时间戳（仅观测，排序用 seq）
  */
 export type Ts22 = number;
-export type Type23 = 'conversation.member.left';
+export type Type23 = 'conversation.member.joined';
 /**
  * 协议版本（当前 1）
  */
@@ -544,15 +549,11 @@ export type ReplyTo23 = string | null;
  * 发送方毫秒时间戳（仅观测，排序用 seq）
  */
 export type Ts23 = number;
-export type Type24 = 'conversation.member.removed';
+export type Type24 = 'conversation.member.left';
 /**
  * 协议版本（当前 1）
  */
 export type V24 = number;
-export type ActorId1 = string;
-export type ConversationId11 = string;
-export type MemberId = string;
-export type Role1 = string;
 /**
  * 事件 ID（ULID/UUID）
  */
@@ -565,16 +566,15 @@ export type ReplyTo24 = string | null;
  * 发送方毫秒时间戳（仅观测，排序用 seq）
  */
 export type Ts24 = number;
-export type Type25 = 'conversation.member.role_changed';
+export type Type25 = 'conversation.member.removed';
 /**
  * 协议版本（当前 1）
  */
 export type V25 = number;
-export type ActorId2 = string;
-export type Announcement = string | null;
-export type AvatarUrl2 = string | null;
+export type ActorId1 = string;
 export type ConversationId12 = string;
-export type Title = string | null;
+export type MemberId = string;
+export type Role1 = string;
 /**
  * 事件 ID（ULID/UUID）
  */
@@ -587,16 +587,16 @@ export type ReplyTo25 = string | null;
  * 发送方毫秒时间戳（仅观测，排序用 seq）
  */
 export type Ts25 = number;
-export type Type26 = 'conversation.updated';
+export type Type26 = 'conversation.member.role_changed';
 /**
  * 协议版本（当前 1）
  */
 export type V26 = number;
+export type ActorId2 = string;
+export type Announcement = string | null;
+export type AvatarUrl2 = string | null;
 export type ConversationId13 = string;
-/**
- * 该会话当前未读数
- */
-export type Unread = number;
+export type Title = string | null;
 /**
  * 事件 ID（ULID/UUID）
  */
@@ -609,11 +609,16 @@ export type ReplyTo26 = string | null;
  * 发送方毫秒时间戳（仅观测，排序用 seq）
  */
 export type Ts26 = number;
-export type Type27 = 'notification.unread';
+export type Type27 = 'conversation.updated';
 /**
  * 协议版本（当前 1）
  */
 export type V27 = number;
+export type ConversationId14 = string;
+/**
+ * 该会话当前未读数
+ */
+export type Unread = number;
 /**
  * 事件 ID（ULID/UUID）
  */
@@ -626,11 +631,28 @@ export type ReplyTo27 = string | null;
  * 发送方毫秒时间戳（仅观测，排序用 seq）
  */
 export type Ts27 = number;
-export type Type28 = 'error';
+export type Type28 = 'notification.unread';
 /**
  * 协议版本（当前 1）
  */
 export type V28 = number;
+/**
+ * 事件 ID（ULID/UUID）
+ */
+export type Id31 = string;
+/**
+ * 服务端下行时回指客户端事件 id
+ */
+export type ReplyTo28 = string | null;
+/**
+ * 发送方毫秒时间戳（仅观测，排序用 seq）
+ */
+export type Ts28 = number;
+export type Type29 = 'error';
+/**
+ * 协议版本（当前 1）
+ */
+export type V29 = number;
 
 export interface AuthClientEvent {
   data: AuthData;
@@ -885,29 +907,49 @@ export interface MessageUpdatedServerEvent {
 export interface MessageUpdatedData {
   message: MessageObject;
 }
-export interface MessageDeltaServerEvent {
-  data: MessageDeltaData;
+export interface MessageRecalledServerEvent {
+  data: MessageRecalledData;
   id: Id16;
   reply_to?: ReplyTo13;
   ts: Ts13;
   type?: Type14;
   v?: V14;
 }
+/**
+ * 撤回通知（M1-MSG：撤回即时可见）。
+ *
+ * 只带定位信息与最终状态，**不带正文**：撤回后正文已清空，客户端只需把本地
+ * 对应消息改成 `status=recalled` 并停止展示内容即可，避免为了状态变更重传密文。
+ */
+export interface MessageRecalledData {
+  conversation_id: ConversationId5;
+  message_id: MessageId1;
+  seq: Seq2;
+  status?: Status2;
+}
+export interface MessageDeltaServerEvent {
+  data: MessageDeltaData;
+  id: Id17;
+  reply_to?: ReplyTo14;
+  ts: Ts14;
+  type?: Type15;
+  v?: V15;
+}
 export interface MessageDeltaData {
   bot_id: BotId;
   chunk: Chunk;
-  conversation_id: ConversationId5;
+  conversation_id: ConversationId6;
   draft_id: DraftId;
   index: Index;
   run_id: RunId3;
 }
 export interface MessageCompletedServerEvent {
   data: MessageCompletedData;
-  id: Id17;
-  reply_to?: ReplyTo14;
-  ts: Ts14;
-  type?: Type15;
-  v?: V15;
+  id: Id18;
+  reply_to?: ReplyTo15;
+  ts: Ts15;
+  type?: Type16;
+  v?: V16;
 }
 export interface MessageCompletedData {
   draft_id: DraftId1;
@@ -916,15 +958,15 @@ export interface MessageCompletedData {
 }
 export interface MessageFailedServerEvent {
   data: MessageFailedData;
-  id: Id18;
-  reply_to?: ReplyTo15;
-  ts: Ts15;
-  type?: Type16;
-  v?: V16;
+  id: Id19;
+  reply_to?: ReplyTo16;
+  ts: Ts16;
+  type?: Type17;
+  v?: V17;
 }
 export interface MessageFailedData {
   attempt?: Attempt;
-  conversation_id: ConversationId6;
+  conversation_id: ConversationId7;
   draft_id?: DraftId2;
   error: WSErrorData;
   partial?: Partial;
@@ -942,11 +984,11 @@ export interface WSErrorData {
 }
 export interface AIFinalizeRequiredServerEvent {
   data: AIFinalizeRequiredData;
-  id: Id19;
-  reply_to?: ReplyTo16;
-  ts: Ts16;
-  type?: Type17;
-  v?: V17;
+  id: Id20;
+  reply_to?: ReplyTo17;
+  ts: Ts17;
+  type?: Type18;
+  v?: V18;
 }
 /**
  * 服务端已完成生成，等待客户端加密后一次性定稿。
@@ -956,7 +998,7 @@ export interface AIFinalizeRequiredData {
   bot_id?: BotId1;
   bot_name?: BotName;
   content: Content;
-  conversation_id: ConversationId7;
+  conversation_id: ConversationId8;
   draft_id: DraftId3;
   interrupted?: Interrupted;
   model: Model1;
@@ -965,37 +1007,37 @@ export interface AIFinalizeRequiredData {
 }
 export interface ReceiptReadServerEvent {
   data: ReceiptReadData;
-  id: Id20;
-  reply_to?: ReplyTo17;
-  ts: Ts17;
-  type?: Type18;
-  v?: V18;
-}
-export interface ReceiptReadData {
-  conversation_id: ConversationId8;
-  last_read_seq: LastReadSeq1;
-  user_id: UserId;
-}
-export interface TypingServerEvent {
-  data: TypingServerData;
   id: Id21;
   reply_to?: ReplyTo18;
   ts: Ts18;
   type?: Type19;
   v?: V19;
 }
-export interface TypingServerData {
+export interface ReceiptReadData {
   conversation_id: ConversationId9;
-  state: State;
-  user_id: UserId1;
+  last_read_seq: LastReadSeq1;
+  user_id: UserId;
 }
-export interface PresenceUpdateServerEvent {
-  data: PresenceUpdateData;
+export interface TypingServerEvent {
+  data: TypingServerData;
   id: Id22;
   reply_to?: ReplyTo19;
   ts: Ts19;
   type?: Type20;
   v?: V20;
+}
+export interface TypingServerData {
+  conversation_id: ConversationId10;
+  state: State;
+  user_id: UserId1;
+}
+export interface PresenceUpdateServerEvent {
+  data: PresenceUpdateData;
+  id: Id23;
+  reply_to?: ReplyTo20;
+  ts: Ts20;
+  type?: Type21;
+  v?: V21;
 }
 export interface PresenceUpdateData {
   last_seen_at?: LastSeenAt;
@@ -1004,33 +1046,16 @@ export interface PresenceUpdateData {
 }
 export interface SyncRequiredServerEvent {
   data: SyncRequiredData;
-  id: Id23;
-  reply_to?: ReplyTo20;
-  ts: Ts20;
-  type?: Type21;
-  v?: V21;
-}
-export interface SyncRequiredData {
-  reason: Reason;
-}
-export interface ConversationMemberJoinedServerEvent {
-  data: ConversationMemberChangedData;
   id: Id24;
   reply_to?: ReplyTo21;
   ts: Ts21;
   type?: Type22;
   v?: V22;
 }
-/**
- * 成员变更（入群 / 退群 / 被移出）。
- */
-export interface ConversationMemberChangedData {
-  actor_id: ActorId;
-  conversation_id: ConversationId10;
-  member_ids?: MemberIds;
-  role?: Role;
+export interface SyncRequiredData {
+  reason: Reason;
 }
-export interface ConversationMemberLeftServerEvent {
+export interface ConversationMemberJoinedServerEvent {
   data: ConversationMemberChangedData;
   id: Id25;
   reply_to?: ReplyTo22;
@@ -1038,7 +1063,16 @@ export interface ConversationMemberLeftServerEvent {
   type?: Type23;
   v?: V23;
 }
-export interface ConversationMemberRemovedServerEvent {
+/**
+ * 成员变更（入群 / 退群 / 被移出）。
+ */
+export interface ConversationMemberChangedData {
+  actor_id: ActorId;
+  conversation_id: ConversationId11;
+  member_ids?: MemberIds;
+  role?: Role;
+}
+export interface ConversationMemberLeftServerEvent {
   data: ConversationMemberChangedData;
   id: Id26;
   reply_to?: ReplyTo23;
@@ -1046,30 +1080,38 @@ export interface ConversationMemberRemovedServerEvent {
   type?: Type24;
   v?: V24;
 }
-export interface ConversationMemberRoleChangedServerEvent {
-  data: ConversationMemberRoleChangedData;
+export interface ConversationMemberRemovedServerEvent {
+  data: ConversationMemberChangedData;
   id: Id27;
   reply_to?: ReplyTo24;
   ts: Ts24;
   type?: Type25;
   v?: V25;
 }
-/**
- * 成员角色变更（admin ↔ member）。
- */
-export interface ConversationMemberRoleChangedData {
-  actor_id: ActorId1;
-  conversation_id: ConversationId11;
-  member_id: MemberId;
-  role: Role1;
-}
-export interface ConversationUpdatedServerEvent {
-  data: ConversationUpdatedData;
+export interface ConversationMemberRoleChangedServerEvent {
+  data: ConversationMemberRoleChangedData;
   id: Id28;
   reply_to?: ReplyTo25;
   ts: Ts25;
   type?: Type26;
   v?: V26;
+}
+/**
+ * 成员角色变更（admin ↔ member）。
+ */
+export interface ConversationMemberRoleChangedData {
+  actor_id: ActorId1;
+  conversation_id: ConversationId12;
+  member_id: MemberId;
+  role: Role1;
+}
+export interface ConversationUpdatedServerEvent {
+  data: ConversationUpdatedData;
+  id: Id29;
+  reply_to?: ReplyTo26;
+  ts: Ts26;
+  type?: Type27;
+  v?: V27;
 }
 /**
  * 群资料变更（群名 / 头像 / 公告）。
@@ -1078,16 +1120,16 @@ export interface ConversationUpdatedData {
   actor_id: ActorId2;
   announcement?: Announcement;
   avatar_url?: AvatarUrl2;
-  conversation_id: ConversationId12;
+  conversation_id: ConversationId13;
   title?: Title;
 }
 export interface NotificationUnreadServerEvent {
   data: NotificationUnreadData;
-  id: Id29;
-  reply_to?: ReplyTo26;
-  ts: Ts26;
-  type?: Type27;
-  v?: V27;
+  id: Id30;
+  reply_to?: ReplyTo27;
+  ts: Ts27;
+  type?: Type28;
+  v?: V28;
 }
 /**
  * 某会话的未读数变化（M3-NOTIFY-1）。
@@ -1096,14 +1138,14 @@ export interface NotificationUnreadServerEvent {
  * 不需要额外请求。`unread` 是该会话的**当前**未读数（不是增量）。
  */
 export interface NotificationUnreadData {
-  conversation_id: ConversationId13;
+  conversation_id: ConversationId14;
   unread: Unread;
 }
 export interface ErrorServerEvent {
   data: WSErrorData;
-  id: Id30;
-  reply_to?: ReplyTo27;
-  ts: Ts27;
-  type?: Type28;
-  v?: V28;
+  id: Id31;
+  reply_to?: ReplyTo28;
+  ts: Ts28;
+  type?: Type29;
+  v?: V29;
 }

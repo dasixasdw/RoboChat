@@ -369,6 +369,11 @@ class MessageService:
         await self._repo.flush()
         await self._session.commit()
 
+        # 撤回不产生新 seq，`/sync/after` 无法补到，必须实时广播给其他成员。
+        # 接收者按「会话内除操作者外的其他人类用户」计算：撤回是操作者对整条消息的状态变更，
+        # 与谁发的无关（owner/admin 撤他人消息时，原发送者也需要收到）。
+        recipient_ids = await self._other_member_ids(message.conversation_id, user.id)
+
         await get_event_bus().publish(
             DomainEvent(
                 event_type=EVENT_MESSAGE_RECALLED,
@@ -377,6 +382,7 @@ class MessageService:
                     conversation_id=message.conversation_id,
                     seq=message.seq,
                     sender_id=message.sender_id,
+                    recipient_ids=recipient_ids,
                 ),
             )
         )

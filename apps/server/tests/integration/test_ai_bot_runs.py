@@ -38,7 +38,15 @@ from app.modules.ai.bot_crypto import (
 from app.modules.ai.models import AIRun
 from app.modules.ai.provider import ProviderChunk
 from app.modules.ai.repository import AIRunRepository
-from app.modules.ai.schemas import AIChatOut, AIChatRequest, AIRunMessage
+from app.modules.ai.schemas import (
+    AIChatOut,
+    AIChatRequest,
+    AIRunMessage,
+    AITool,
+    AIToolCall,
+    AIToolCallFunction,
+    AIToolFunction,
+)
 from app.modules.ai.worker import AIRunWorker
 from app.modules.conversations.models import ConversationMember
 
@@ -170,6 +178,26 @@ class FakeProvider:
                 yield chunk.content
 
 
+class ToolCallingProvider:
+    name = "openai-compatible"
+
+    def __init__(self, calls: list[AIChatOut]) -> None:
+        self.calls = calls
+        self.requests: list[AIChatRequest] = []
+
+    async def complete(self, request: AIChatRequest, api_key: str | None) -> AIChatOut:
+        self.requests.append(request)
+        return self.calls.pop(0)
+
+    async def stream(
+        self, request: AIChatRequest, api_key: str | None
+    ) -> AsyncIterator[ProviderChunk]:
+        raise NotImplementedError
+
+    async def stream_texts(self, request: AIChatRequest, api_key: str | None) -> AsyncIterator[str]:
+        raise NotImplementedError
+
+
 class FakeRegistry:
     def __init__(self, provider: FakeProvider) -> None:
         self.provider = provider
@@ -207,6 +235,7 @@ async def _create_bot_run(
     messages: list[dict[str, Any]] | None = None,
     model: str = "bot-model",
     bind: bool = True,
+    tools: list[dict[str, Any]] | None = None,
 ) -> Any:
     if bind:
         await _bind_bot(conversation_id, bot_id)
@@ -221,6 +250,8 @@ async def _create_bot_run(
     }
     if messages is not None:
         payload["messages"] = messages
+    if tools is not None:
+        payload["tools"] = tools
     return await client.post(f"{API}/ai/bots/runs", json=payload, headers=headers)
 
 
@@ -595,6 +626,72 @@ async def test_user_run_requires_client_finalize(app: Any, client: AsyncClient) 
 
     run = await _run_status(client, bob, run_id)
     assert run["status"] == "awaiting_finalize"
+
+
+@pytest.mark.integration
+async def test_bot_run_with_tools_executes_tool_loop(app: Any, client: AsyncClient) -> None:
+    alice = await _register(client, "alice")
+    bob = await _register(client, "bob")
+    conversation_id = await _direct(client, alice, bob)
+    bot_id = uuid.uuid4()
+    recipients = [alice["user"]["id"], bob["user"]["id"]]
+
+    encrypted: list[tuple[uuid.UUID, str]] = []
+
+    def encrypt(bot: uuid.UUID, _conversation: uuid.UUID, plaintext: str) -> dict[str, Any]:
+        encrypted.append((bot, plaintext))
+        return _envelope(recipients, marker=plaintext)
+
+    set_bot_crypto(CallbackBotCrypto(encrypt=encrypt))
+    provider = ToolCallingProvider(
+        [
+            AIChatOut(
+                model="bot-model",
+                content="",
+                tool_calls=[
+                    AIToolCall(
+                        id="call_1",
+                        function=AIToolCallFunction(name="echo", arguments='{"text":"工具结果"}'),
+                    )
+                ],
+            ),
+            AIChatOut(model="bot-model", content="已调用工具"),
+        ]
+    )
+    tools = [
+        AITool(
+            function=AIToolFunction(
+                name="echo",
+                description="echo",
+                parameters={
+                    "type": "object",
+                    "properties": {"text": {"type": "string"}},
+                    "required": ["text"],
+                },
+            )
+        ).model_dump(mode="json")
+    ]
+
+    response = await _create_bot_run(
+        client,
+        conversation_id=conversation_id,
+        bot_id=bot_id,
+        messages=[{"role": "user", "content": "hi"}],
+        tools=tools,
+    )
+    assert response.status_code == 202, response.text
+
+    async with WSClient(app, bob["tokens"]["access_token"]) as bob_ws:
+        run_id = str(await _claim())
+        await _worker(app, provider).process(uuid.UUID(run_id))
+        completed = await bob_ws.wait_for("message.completed")
+        assert completed["data"]["message"]["sender"]["type"] == "bot"
+
+    assert encrypted and encrypted[0][1] == "已调用工具"
+    assert provider.requests[1].messages[-1].role == "tool"
+
+    run = await _run_status(client, bob, run_id)
+    assert run["status"] == "completed"
 
 
 async def _noop() -> None:  # pragma: no cover - 保留 asyncio 导入用途

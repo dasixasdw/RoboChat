@@ -473,6 +473,15 @@ export class ApiClient {
       body: { seq },
     });
   }
+  /**
+   * 撤回消息（仅发送者，服务端限时 120s；owner/admin 可撤他人）。
+   * 成功后服务端清空密文并广播 `message.recalled` 给其他成员。
+   */
+  recallMessage(messageId: string): Promise<MessageOut> {
+    return this.request<MessageOut>(`/api/v1/messages/${messageId}/recall`, {
+      method: 'POST',
+    });
+  }
 
   // ------------------------------------------------------------ 增量同步
   syncState(): Promise<SyncStateOut> {

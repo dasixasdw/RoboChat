@@ -112,6 +112,8 @@ class Settings(BaseSettings):
     #: 上下文组装上限（条数与总字符数；token 窗口由 Provider 进一步约束）。
     ai_context_max_messages: int = Field(default=20, ge=1, le=100)
     ai_context_max_chars: int = Field(default=32_000, ge=1_000, le=500_000)
+    #: 一次工具调用循环最多允许的“模型 → 工具”轮数
+    ai_tool_max_rounds: int = Field(default=8, ge=1, le=32)
     #: 单次 AI Run 的硬超时、首个 token 超时、流中间空闲超时（秒）。
     ai_run_timeout_seconds: float = Field(default=90.0, gt=0, le=600)
     ai_first_token_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
@@ -155,6 +157,18 @@ class Settings(BaseSettings):
     ws_send_timeout_seconds: float = Field(default=5.0, gt=0, le=60)
     #: typing.start 的最小间隔（毫秒）：与 docs/protocol.md「节流 ≥1s」一致
     ws_typing_min_interval_ms: int = 1000
+
+    # --- 自定义 TCP Socket 传输（B 路线） ---
+    #: 是否启用 TCP 网关（桌面端走 TCP；关闭则仅保留 WebSocket）
+    tcp_enabled: bool = True
+    #: TCP 监听地址/端口；端口 0 表示随机分配（测试用）
+    tcp_host: str = "0.0.0.0"
+    tcp_port: int = Field(default=8001, ge=0, le=65535)
+    #: 单帧最大字节数（解压后同样校验，防止压缩炸弹）
+    tcp_max_frame_bytes: int = Field(default=2 * 1024 * 1024, ge=1024, le=16 * 1024 * 1024)
+    #: 帧负载达到该字节数时尝试 zlib 压缩（0=禁用）
+    tcp_compress_min_bytes: int = Field(default=1024, ge=0, le=1024 * 1024)
+    tcp_compress_level: int = Field(default=6, ge=0, le=9)
 
     # --- 增量同步（M1-SYNC） ---
     #: 同步游标有效期（秒）：超过后 /sync/after 返回 full_resync_required

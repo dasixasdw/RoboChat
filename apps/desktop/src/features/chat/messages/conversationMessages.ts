@@ -157,3 +157,32 @@ export function updateMessageDecrypt(
   nextMessages[index] = { ...target, content, decrypt_state };
   return { ...map, [conversationId]: nextMessages };
 }
+/** 撤回占位文案（与同步映射保持一致）。 */
+export const RECALLED_PLACEHOLDER = '[消息已撤回]';
+
+/**
+ * 本地应用「已撤回」：把自己的消息立即改成占位，不等服务端回包/同步。
+ * 只改指定会话里的指定消息，其它消息与顺序保持不变。
+ */
+export function markMessageRecalled(
+  prev: MessagesByConversation,
+  conversationId: string,
+  messageId: string,
+): MessagesByConversation {
+  const current = prev[conversationId];
+  if (current === undefined) return prev;
+  let changed = false;
+  const next = current.map((message) => {
+    if (message.id !== messageId || message.status === 'recalled') return message;
+    changed = true;
+    return {
+      ...message,
+      status: 'recalled',
+      content: RECALLED_PLACEHOLDER,
+      decrypt_state: 'decrypted' as const,
+      ciphertext: undefined,
+    };
+  });
+  if (!changed) return prev;
+  return { ...prev, [conversationId]: next };
+}

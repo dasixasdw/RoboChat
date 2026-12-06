@@ -7,7 +7,7 @@ from typing import Annotated
 from fastapi import Depends
 
 from app.api.deps import SessionDep, SettingsDep
-from app.modules.ai.service import AIChatService, AIRunService
+from app.modules.ai.service import AIChatService, AIFeatureService, AIRunService
 
 
 def get_ai_chat_service(settings: SettingsDep) -> AIChatService:
@@ -22,3 +22,10 @@ def get_ai_run_service(session: SessionDep, settings: SettingsDep) -> AIRunServi
 
 
 AIRunServiceDep = Annotated[AIRunService, Depends(get_ai_run_service)]
+
+
+def get_ai_feature_service(session: SessionDep, settings: SettingsDep) -> AIFeatureService:
+    return AIFeatureService(session, settings)
+
+
+AIFeatureServiceDep = Annotated[AIFeatureService, Depends(get_ai_feature_service)]

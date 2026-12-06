@@ -19,6 +19,8 @@
 //!    从根上避免"只有管理员能启动"的循环。
 
 mod secure_store;
+mod tcp_client;
+mod tls_ca;
 
 #[cfg(windows)]
 mod windows_support {
@@ -356,12 +358,19 @@ pub fn run() {
         return;
     }
 
+    // 1.5) 自签 HTTPS：把内置 CA 装进当前用户根证书存储（WebView2 才会信任 API）
+    tls_ca::ensure_ca_installed();
+
     // 2) catch panic：Tauri/WebView2 初始化失败时弹窗提示并写日志
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         tauri::Builder::default()
             // M3-NOTIFY-2：桌面系统通知（WebView2 不实现 Web Notification API）
             .plugin(tauri_plugin_notification::init())
+            .manage(tcp_client::TcpState::default())
             .invoke_handler(tauri::generate_handler![
+                tcp_client::tcp_connect,
+                tcp_client::tcp_send,
+                tcp_client::tcp_close,
                 secure_store::secure_storage_available,
                 secure_store::secure_storage_get,
                 secure_store::secure_storage_set,

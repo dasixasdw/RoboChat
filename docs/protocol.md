@@ -42,6 +42,8 @@ Authorization: Bearer <access_token>
 成功回 `auth.ok`，之后连接进入正常通信；失败回 `error` 并关闭（`4403`）。
 
 - 连接空闲心跳：客户端每 25s 发 `ping`；服务端回 `pong`；60s 无 pong 视为断线并触发重连。
+- 心跳同时用于**网络延迟监测**：`ping` 携带 `nonce`，客户端用 `pong` 回显的同一 `nonce` 计算往返时延
+  （最近 5 次滑动平均），在连接徽标上显示 `在线 · 42ms`。
 - 服务端主动下线（重启/踢下线）：关闭码 `1012` / `4403`。
 
 ---
@@ -322,6 +324,11 @@ sequenceDiagram
 | `QUOTA_EXCEEDED` | 429 | — | AI 配额用尽 | ❌ |
 | `CONTEXT_TOO_LONG` | 422 | — | 上下文超模型窗口 | ❌（需清空/截断） |
 | `BOT_CONTEXT_UNAVAILABLE` | 409 | — | Bot 无法解密会话上下文（无 Bot 密钥/格式不支持） | ❌ |
+| `TOOL_NOT_FOUND` | 400 | — | 模型请求调用了未注册的工具 | ❌ |
+| `TOOL_VALIDATION_ERROR` | 422 | — | 工具参数不合法 | ❌ |
+| `TOOL_EXECUTION_ERROR` | 502 | — | 工具执行失败 | ✅（按上游策略） |
+| `TOOL_LOOP_LIMIT` | 502 | — | 工具调用循环超过最大轮数 | ✅ |
+| `AI_FEATURE_ERROR` | 502 | — | 结构化 AI 输出无法解析 | ❌ |
 | `CANCELLED` | — | — | 用户取消 | ❌ |
 | `PROTOCOL_VERSION_UNSUPPORTED` | — | 4400 | 协议版本不支持 | ❌（升级客户端） |
 | `AUTH_TIMEOUT` | — | 4401 | 首帧鉴权超时 | ❌ |

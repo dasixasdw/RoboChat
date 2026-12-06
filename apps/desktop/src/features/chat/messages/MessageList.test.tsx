@@ -87,3 +87,43 @@ describe('MessageList：流式草稿渲染（独立于正式消息）', () => {
     expect(screen.queryByText('草稿')).toBeNull();
   });
 });
+describe('MessageList：已读回执（只标我最新那条）', () => {
+  it('对方已读到 seq=2 时，只给我 seq=2 的消息标「已读」', () => {
+    render(
+      <MessageList
+        messages={[
+          msg({ id: 'm1', seq: 1, content: '第一条' }),
+          msg({ id: 'm2', seq: 2, content: '第二条' }),
+        ]}
+        currentUserId="me"
+        peerReadSeq={2}
+      />,
+    );
+    expect(screen.getAllByText('已读')).toHaveLength(1);
+  });
+
+  it('对方只读到 seq=1 时，我最新那条不标已读', () => {
+    render(
+      <MessageList
+        messages={[
+          msg({ id: 'm1', seq: 1, content: '第一条' }),
+          msg({ id: 'm2', seq: 2, content: '第二条' }),
+        ]}
+        currentUserId="me"
+        peerReadSeq={1}
+      />,
+    );
+    expect(screen.queryByText('已读')).toBeNull();
+  });
+
+  it('对方的最后一条消息不会被标已读', () => {
+    render(
+      <MessageList
+        messages={[msg({ id: 'm1', seq: 3, sender_id: 'peer', content: '对方消息' })]}
+        currentUserId="me"
+        peerReadSeq={3}
+      />,
+    );
+    expect(screen.queryByText('已读')).toBeNull();
+  });
+});

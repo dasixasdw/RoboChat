@@ -56,6 +56,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/features/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 群聊消息总结（模型生成结构化 JSON） */
+        post: operations["summarize_conversation_api_v1_ai_features_summary_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/features/todos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 群聊消息待办事项提取（模型生成结构化 JSON） */
+        post: operations["extract_todos_api_v1_ai_features_todos_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai/runs/{run_id}": {
         parameters: {
             query?: never;
@@ -118,6 +152,23 @@ export interface paths {
         put?: never;
         /** 重试失败 AI Run */
         post: operations["retry_ai_run_api_v1_ai_runs__run_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/tools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出可用的 AI 工具 */
+        get: operations["list_ai_tools_api_v1_ai_tools_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -782,6 +833,8 @@ export interface components {
             id?: string | null;
             /** Model */
             model: string;
+            /** Tool Calls */
+            tool_calls?: components["schemas"]["AIToolCall"][] | null;
             usage?: components["schemas"]["AIUsageOut"] | null;
         };
         /**
@@ -800,6 +853,16 @@ export interface components {
             stream: boolean;
             /** Temperature */
             temperature?: number | null;
+            /**
+             * Tool Choice
+             * @description 工具调用策略（auto/none/required）
+             */
+            tool_choice?: ("auto" | "none" | "required") | null;
+            /**
+             * Tools
+             * @description 可用工具
+             */
+            tools?: components["schemas"]["AITool"][] | null;
         };
         /**
          * AIConfigOut
@@ -812,6 +875,27 @@ export interface components {
             default_model: string;
         };
         /**
+         * AIFeatureRequest
+         * @description 结构化 AI 功能（群聊总结 / 待办提取）请求。
+         *
+         *     E2EE 下服务端不保存明文，因此历史消息由调用方在本地解密后随请求提交。
+         */
+        AIFeatureRequest: {
+            /**
+             * Conversation Id
+             * @description 可选：校验调用者是该会话成员
+             */
+            conversation_id?: string | null;
+            /** Messages */
+            messages: components["schemas"]["AIRunMessage"][];
+            /** Model */
+            model?: string | null;
+            /** Provider */
+            provider?: ("openai-compatible" | "ollama") | null;
+            /** Temperature */
+            temperature?: number | null;
+        };
+        /**
          * AIMessage
          * @description OpenAI-compatible Chat Completions 消息。
          */
@@ -819,14 +903,24 @@ export interface components {
             /**
              * Content
              * @description 消息正文
+             * @default
              */
             content: string;
+            /** Name */
+            name?: string | null;
             /**
              * Role
              * @description 消息角色
              * @enum {string}
              */
-            role: "system" | "user" | "assistant";
+            role: "system" | "user" | "assistant" | "tool";
+            /** Tool Call Id */
+            tool_call_id?: string | null;
+            /**
+             * Tool Calls
+             * @description assistant 工具调用
+             */
+            tool_calls?: components["schemas"]["AIToolCall"][] | null;
         };
         /**
          * AIRunCreateRequest
@@ -939,6 +1033,78 @@ export interface components {
             trigger_message_id?: string | null;
             /** User Id */
             user_id?: string | null;
+        };
+        /**
+         * AITool
+         * @description OpenAI-compatible 工具定义。
+         */
+        AITool: {
+            function: components["schemas"]["AIToolFunction"];
+            /**
+             * Type
+             * @default function
+             * @constant
+             */
+            type: "function";
+        };
+        /**
+         * AIToolCall
+         * @description 模型生成的单个工具调用请求。
+         */
+        AIToolCall: {
+            function: components["schemas"]["AIToolCallFunction"];
+            /**
+             * Id
+             * @description 本次工具调用 ID
+             */
+            id: string;
+            /**
+             * Type
+             * @default function
+             * @constant
+             */
+            type: "function";
+        };
+        /**
+         * AIToolCallFunction
+         * @description 模型生成的工具调用 function 对象。
+         */
+        AIToolCallFunction: {
+            /**
+             * Arguments
+             * @description JSON 编码的工具参数
+             * @default
+             */
+            arguments: string;
+            /**
+             * Name
+             * @description 要调用的工具名
+             */
+            name: string;
+        };
+        /**
+         * AIToolFunction
+         * @description OpenAI-compatible 工具定义中的 function 对象。
+         */
+        AIToolFunction: {
+            /**
+             * Description
+             * @description 工具用途
+             * @default
+             */
+            description: string;
+            /**
+             * Name
+             * @description 工具名
+             */
+            name: string;
+            /**
+             * Parameters
+             * @description JSON Schema 参数定义
+             */
+            parameters?: {
+                [key: string]: unknown;
+            };
         };
         /** AIUsageOut */
         AIUsageOut: {
@@ -1139,6 +1305,11 @@ export interface components {
             system_prompt?: string | null;
             /** Temperature */
             temperature?: number | null;
+            /**
+             * Tools
+             * @description Bot 本次运行可调用的工具
+             */
+            tools?: components["schemas"]["AITool"][] | null;
             /** Trigger Message Id */
             trigger_message_id?: string | null;
         };
@@ -1484,6 +1655,29 @@ export interface components {
              * @description 分享能力令牌；服务端只存哈希，丢失后需轮换
              */
             share_token: string;
+        };
+        /**
+         * GroupSummaryOut
+         * @description 群聊消息总结结果。
+         */
+        GroupSummaryOut: {
+            /**
+             * Action Items
+             * @description 行动项
+             */
+            action_items?: string[];
+            /**
+             * Key Points
+             * @description 关键要点
+             */
+            key_points?: string[];
+            /**
+             * Summary
+             * @description 一段式总结
+             */
+            summary: string;
+            /** Title */
+            title?: string | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1897,6 +2091,37 @@ export interface components {
              */
             total: number;
         };
+        /**
+         * TodoExtractionOut
+         * @description 待办事项提取结果。
+         */
+        TodoExtractionOut: {
+            /** Todos */
+            todos?: components["schemas"]["TodoItem"][];
+        };
+        /**
+         * TodoItem
+         * @description 单个待办事项。
+         */
+        TodoItem: {
+            /**
+             * Assignee
+             * @description 负责人
+             */
+            assignee?: string | null;
+            /**
+             * Content
+             * @description 待办内容
+             */
+            content: string;
+            /**
+             * Due
+             * @description 截止时间（自然语言）
+             */
+            due?: string | null;
+            /** Priority */
+            priority?: ("low" | "medium" | "high") | null;
+        };
         /** TokenPair */
         TokenPair: {
             /** Access Token */
@@ -2189,6 +2414,78 @@ export interface operations {
             };
         };
     };
+    summarize_conversation_api_v1_ai_features_summary_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 本次请求使用的 AI API Key；不会写入日志 */
+                "X-AI-API-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AIFeatureRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupSummaryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    extract_todos_api_v1_ai_features_todos_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 本次请求使用的 AI API Key；不会写入日志 */
+                "X-AI-API-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AIFeatureRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TodoExtractionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_ai_run_api_v1_ai_runs__run_id__get: {
         parameters: {
             query?: never;
@@ -2320,6 +2617,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_ai_tools_api_v1_ai_tools_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AITool"][];
                 };
             };
         };
