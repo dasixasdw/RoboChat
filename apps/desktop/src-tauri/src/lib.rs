@@ -20,6 +20,7 @@
 
 mod secure_store;
 mod tcp_client;
+mod tls_ca;
 
 #[cfg(windows)]
 mod windows_support {
@@ -356,6 +357,9 @@ pub fn run() {
         windows_support::show_info(message);
         return;
     }
+
+    // 1.5) 自签 HTTPS：把内置 CA 装进当前用户根证书存储（WebView2 才会信任 API）
+    tls_ca::ensure_ca_installed();
 
     // 2) catch panic：Tauri/WebView2 初始化失败时弹窗提示并写日志
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {

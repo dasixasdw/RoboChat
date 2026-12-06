@@ -377,3 +377,31 @@ server {
 要点：Ubuntu 安装 `postgresql redis-server`，用 `uv sync --frozen` 安装依赖，
 `DATABASE_URL` 指向本机 PostgreSQL，`FILES_STORAGE_ROOT=/var/lib/robochat/storage`，
 `alembic upgrade head` 后由 systemd 托管，Caddy 配置与 §5 相同。
+
+---
+
+## 全站 HTTPS（自签证书）
+
+1. 证书（与客户端内置 CA 匹配）放到宿主机：
+
+   ```bash
+   sudo mkdir -p /etc/robochat/tls
+   sudo install -m 644 deploy/tls/server.crt /etc/robochat/tls/server.crt
+   sudo install -m 600 deploy/tls/server.key  /etc/robochat/tls/server.key
+   ```
+
+2. 宿主机 Caddy 使用 `deploy/Caddyfile.tls`（443 终止 TLS，反代 `127.0.0.1:8000`；
+   80 重定向到 HTTPS）。`systemctl reload caddy`。
+
+3. 云安全组放行：**TCP 443**（HTTPS/WSS）、**TCP 8443**（自定义 TCP TLS）。
+
+4. 客户端构建时 `VITE_API_BASE_URL=https://1.12.238.52`（仓库 `.env.production` 已设置）。
+   桌面端启动时会把内置 CA 写入 **当前用户根证书存储**，WebView2 才会信任自签 HTTPS；
+   TCP 8443 由 Go sidecar 用内置 CA 校验，互不影响。
+
+5. 验证：
+
+   ```bash
+   curl --cacert deploy/tls/ca.crt https://1.12.238.52/healthz
+   openssl s_client -connect 1.12.238.52:443 -groups X25519MLKEM768      -CAfile deploy/tls/ca.crt -servername 1.12.238.52 </dev/null 2>&1 | grep -E 'Verify return code|Server Temp Key'
+   ```
