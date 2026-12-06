@@ -121,6 +121,13 @@ func main() {
 	defer listener.Close()
 
 	// 把实际端口写回给 Rust（stdout 只输出这一行协议信息）。
+	// 父进程（RoboChat.exe）退出/崩溃后 stdin 管道会关闭：
+	// 收到 EOF 立即关闭监听并退出，避免 robochat-tcp-tls.exe 变成孤儿进程。
+	go func() {
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		_ = listener.Close()
+	}()
+
 	fmt.Printf("PORT=%d\n", listener.Addr().(*net.TCPAddr).Port)
 	_ = os.Stdout.Sync()
 

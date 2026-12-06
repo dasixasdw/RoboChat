@@ -155,6 +155,8 @@ async fn start_sidecar(
         .arg("--server")
         .arg(server)
         .stdout(Stdio::piped())
+        // 父进程退出时管道关闭，Go 端读 stdin EOF 后自行退出（防止孤儿进程）
+        .stdin(Stdio::piped())
         // 不继承 stderr：否则 Windows 上 Go 控制台程序会弹/带出黑框
         .stderr(Stdio::null())
         .kill_on_drop(true);
