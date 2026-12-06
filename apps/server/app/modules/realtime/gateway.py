@@ -73,9 +73,7 @@ async def _close(transport: JsonTransport, code: int, reason: str) -> None:
         await transport.close(code=code, reason=reason)
 
 
-async def _load_authenticated_user(
-    settings: Settings, token: str
-) -> tuple[UserOut, uuid.UUID]:
+async def _load_authenticated_user(settings: Settings, token: str) -> tuple[UserOut, uuid.UUID]:
     """校验 token 与登录会话，并加载用户资料（跨模块只走 service）。"""
     claims = decode_access_token(settings, token)
     async with get_sessionmaker()() as session:

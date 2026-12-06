@@ -104,6 +104,7 @@ def _create_engine(settings: Settings) -> AsyncEngine:
         kwargs["max_overflow"] = settings.database_max_overflow
     engine = create_async_engine(url, **kwargs)
     if is_sqlite:
+
         @event.listens_for(engine.sync_engine, "connect")
         def _configure_sqlite(dbapi_connection: Any, _connection_record: Any) -> None:
             cursor = dbapi_connection.cursor()
@@ -114,6 +115,7 @@ def _create_engine(settings: Settings) -> AsyncEngine:
                     cursor.execute("PRAGMA busy_timeout=5000")
             finally:
                 cursor.close()
+
     return engine
 
 

@@ -339,7 +339,8 @@ async fn handle_message_send(
         .cloned()
         .unwrap_or(Value::Null);
 
-    if conversation_id.is_empty() || Uuid::parse_str(conversation_id).is_err() || content.is_null() {
+    if conversation_id.is_empty() || Uuid::parse_str(conversation_id).is_err() || content.is_null()
+    {
         let _ = tx.send(error_frame(
             "VALIDATION_ERROR",
             "message.send 缺少合法的 conversation_id（UUID）或 content",
