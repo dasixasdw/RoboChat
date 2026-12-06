@@ -13,15 +13,17 @@ Bot/AI 以「会话成员」的身份接入，支持流式回复与后续的工�
 ## 下载安装
 
 从 **[Releases](https://github.com/dasixasdw/RoboChat/releases)** 下载 Windows 安装包：
-NSIS *-setup.exe（当前用户安装、免管理员）或 MSI（机器级安装、需 UAC）。
-安装包由 CI 在推送 `v*` tag 时自动构建，生成 draft Release 并由维护者确认后发布（详见 [docs/BUILD.md](docs/BUILD.md) §2）。
-服务端便携版（Windows，可选）：`robochat-server.exe`（SQLite 零依赖，无需 Python/Docker）也随 Release 提供。
+推荐 NSIS `*-setup.exe`（当前用户安装、免管理员，安装时自动把内置自签 CA 写入当前用户根证书存储）；
+MSI 为机器级安装、需 UAC。
+Release 同时提供服务端源码包 `robochat-server-src.tar.gz`（`apps/server` + `deploy` + `docs` + `scripts`），
+在服务器上按 [docs/DEPLOY.md](docs/DEPLOY.md) 用 `docker compose build server` 构建；**不再提供 Docker 镜像离线包**。
+Windows 便携服务端 `robochat-server.exe`（SQLite 零依赖）仍作为可选资产提供。
 
 ---
 
 ## 当前状态
 
-**M0/M1/M2 已完成，M3 主体能力已合入 `main`**：Monorepo、认证链路、数据模型与迁移、实时通信契约、
+**M0–M3 已完成，M4 增量能力部分合入 `main`**：Monorepo、认证链路、数据模型与迁移、实时通信契约、
 契约生成流水线、桌面端、安装与签名流水线、CI 均已落地并有自动化验证。
 
 - **M1 已完成**：服务端 conversations / messages / realtime / sync、会话内权限矩阵、E2EE 公钥分发与密文信封、
@@ -33,15 +35,18 @@ NSIS *-setup.exe（当前用户安装、免管理员）或 MSI（机器级安装
 - **M3 主体已完成**：群聊（服务端 + 客户端主体）、文件传输、会话内文件主链路、通知、usage、
   REST/WS 限流（按客户端 IP）、审计日志、事件重试/死信、请求体上限、上传配额并发控制与 sync N+1。
   自动更新、托盘角标、发布加固与部分客户端细节仍在进行。
-- **验证快照（2026-12-05）**：服务端 **269 tests**（50 个测试文件）、桌面端 **469 tests**（53 个测试文件）、
+- **M3/M4 增量（2026-12-07）**：网络连接可视化 `/network`、图片消息与个人表情包、撤回/已读/RTT、
+  root 管理员（随机初始密码 + 管理中心）、安装界面品牌化 + 自签 CA 自动安装、
+  E2EE 可选模式（自动 / ML-KEM-1024 / X25519+ML-KEM-1024 混合 / PolarLAC-256 / 关闭）。
+- **验证快照（2026-12-07）**：服务端 **332 tests**、桌面端 **525 tests**（60 个测试文件）、crypto **26 tests**，
   主分支 CI **8/8 success**（含 Desktop shell Rust、Contracts、E2E、E2EE）。完整任务状态见 **[TODO.md](TODO.md)**。
 
 | 已完成 | 进行中 / 待开发（详见 TODO.md） |
 | --- | --- |
 | Monorepo 工程底座（pnpm workspace + uv + CI） | 🚧 M3 发布侧：自动更新、托盘角标、强制签名、指标/告警 |
 | 服务端 core（配置、日志、DB、Redis 降级、事件总线（重试/死信）、任务队列、存储抽象、REST/WS 限流） | 🚧 M3 客户端细节：群资料编辑 UI、被移出/退群后的输入禁用与清理 |
-| 认证：注册、登录、JWT、refresh 轮换、单端登录、登出 | ⬜ M4：RAG 知识库、工具调用/MCP、多 Bot 编排、多端复用 |
-| 用户资料与 Principal 主体抽象 | ⬜ 管理端跨用户用量查询（需先引入全局 admin） |
+| 认证：注册、登录、JWT、refresh 轮换、单端登录、登出 | ⬜ M4：RAG 知识库、MCP 外部工具、多 Bot 编排、多端复用 |
+| 用户资料与 Principal 主体抽象、root 管理员（全体在线状态/全部 Bot） | ⬜ 管理端跨用户用量查询 |
 | 数据模型与 Alembic 迁移（含 `users.public_key` E2EE 扩展、bots/audit 表） | ⬜ SQLite 迁移 CI（迁移本身已兼容，缺 CI 覆盖） |
 | M1 服务端：conversations / messages / realtime / sync、群聊、会话内权限矩阵、E2EE 密文信封与公钥分发 | |
 | M1 桌面端：会话列表、消息流、输入框、发送状态、本地缓存、断线重连、E2EE 算法设置 | |
@@ -52,7 +57,11 @@ NSIS *-setup.exe（当前用户安装、免管理员）或 MSI（机器级安装
 | M3 通知 / usage：未读聚合、桌面通知、窗口角标、token 计量、月度配额与设置页用量 | |
 | M3-OPS：REST/WS 限流（按 IP）、审计日志、事件重试/死信、请求体上限、上传配额行锁 | |
 | 契约流水线：OpenAPI + WS Schema → TypeScript 类型，CI 防漂移 | |
-| 安装与分发：MSI/NSIS、WebView2 自动安装、签名流水线、Draft Release | |
+| 安装与分发：MSI/NSIS、WebView2 自动安装、自签 CA 自动安装/卸载、Draft Release | |
+| 网络连接可视化：`/network` 拓扑页 + `GET /api/v1/network/overview` | |
+| 图片消息 / 个人表情包（sticker 表 + 发送/渲染/收藏） | |
+| E2EE 模式：ML-KEM-1024 / X25519+ML-KEM-1024 混合 / PolarLAC-256 / 关闭（明文 v=0） | |
+| 安装界面品牌化（NSIS header/sidebar、WiX banner/dialog） | |
 
 ---
 
@@ -70,7 +79,10 @@ NSIS *-setup.exe（当前用户安装、免管理员）或 MSI（机器级安装
 | realtime | WS 契约与鉴权、`message.send`/`read`、`typing`、连接上限/频率/发送超时与 E2EE 密文信道 | ✅ 已完成（M1-RT / M3-OPS-5） | M1-RT / M3-OPS |
 | sync | 增量同步、离线补拉（`/sync/state` + `/sync/after`，分页/游标过期全量重建） | ✅ 已完成（M1-SYNC） | M1-SYNC |
 | presence | 在线状态、`presence.update` 广播、在线查询 | ✅ 已完成（多实例 Redis 一致性待测） | M2-PRES |
-| bots | Bot CRUD、密钥托管、会话绑定、触发策略 | ✅ 已完成（M2-BOT） | M2-BOT |
+| bots | Bot CRUD、密钥托管、会话绑定、触发策略、工具调用/待办 | ✅ 已完成（M2-BOT / M4-TOOLS） | M2-BOT |
+| admin | root 管理员：全体在线用户、全部 Bot 管理 | ✅ 已完成 | — |
+| network | 网络拓扑快照（服务器/主机/连接/字节统计） | ✅ 已完成 | — |
+| stickers | 图片元数据与个人表情包 | ✅ 已完成 | — |
 | audit | 审计日志：登录/注册、成员变更、撤回（best-effort，仅元数据） | ✅ 已完成（M3-OPS-2） | M3-OPS |
 | ai | Provider、上下文、流式运行、取消/重试与运行记录 | ✅ 已完成（M2-AI / M2-RUN；含工具调用循环与群聊总结/待办提取） | M2-AI / M2-RUN |
 | usage | token 计量（用户/Bot/会话维度）、月度配额与 `QUOTA_EXCEEDED`、创建前预检 | 🚧 主链路完成（管理端跨用户待做） | M3-USAGE |
@@ -95,10 +107,13 @@ NSIS *-setup.exe（当前用户安装、免管理员）或 MSI（机器级安装
 | 文件传输 | 拖入/选文件加密上传、地址取回并解密、用量与分享地址管理、会话内文件发送/重试/自下载 | ✅ 独立传输完成；🚧 会话内文件进度/清理待补 | M3-FILES / M3-FILES-CHAT |
 | client-core | 连接状态机、串行同步、outbox、缓存抽象、断网恢复协调器 | ✅ 已完成（M1-CC） | — |
 | 安全存储 | 敏感数据加密落盘：Tauri 走 Windows DPAPI，Web 走 WebCrypto 仓库；旧版明文自动迁移 | ✅ 已完成（M1-SEC） | M1-SEC |
-| crypto | 客户端 E2EE：ML-KEM / **PolarLAC（真实 WASM，实验性）** 可切换 + HKDF + AES-256-GCM 信封 v2；端到端链路 CI 覆盖 | ✅ 已完成（M1-E2EE；PolarLAC 生产需谨慎） | M1-E2EE |
+| crypto | 客户端 E2EE：ML-KEM-1024 / **X25519+ML-KEM-1024 混合 KEM** / **PolarLAC（实验性）**，HKDF + AES-256-GCM 信封 v2；支持关闭 E2EE（v=0 明文） | ✅ 已完成（M1-E2EE；PolarLAC 生产需谨慎） | M1-E2EE |
 | Bot 管理 / 会话内 Run UI | Bot 配置页、会话内绑定、提及触发、流式草稿气泡、运行错误与重试 | ✅ 已完成（M2-UI） | M2-UI |
 | AI 助手 / AI Run | OpenAI-compatible Provider、Ollama 兜底、上下文裁剪、流式草稿、取消/超时/重试、运行记录 | ✅ M2-AI / M2-RUN 完成（含 Bot 会话绑定与触发） | M2-AI / M2-RUN |
 | 用量与配额 | 本月已用/配额/剩余、进度条、按 Bot 明细 | 🚧 主链路完成（管理端跨用户待做） | M3-USAGE |
+| 网络拓扑 / 管理中心 | `/network` 服务器-主机-连接视图；root 查看在线用户与全部 Bot | ✅ 已完成 | — |
+| 图片消息 / 表情包 | 图片发送与渲染、个人表情包收藏/发送 | ✅ 已完成 | — |
+| 设置页 | 加密模式/算法、通知、用量、账号与外观、网络与传输多卡片布局 | ✅ 已完成 | — |
 | 设置 / 通知 / 托盘 / 自动更新 | 桌面体验与发布能力 | 🚧 通知与设置完成；托盘角标、自动更新、强制签名待做 | M3-NOTIFY / M3-RELEASE |
 | shared / api-client / ws-protocol / ui | 共享常量、REST 客户端（领域方法 + 401 自动刷新）、WS 协议、设计系统骨架 | ✅ 骨架完成 | — |
 
@@ -131,6 +146,7 @@ NSIS *-setup.exe（当前用户安装、免管理员）或 MSI（机器级安装
 | 数据库 | PostgreSQL 16+（开发体验可用 SQLite） |
 | 缓存 / 总线 | Redis 7+（不可用时自动降级） |
 | 实时通信 | 桌面端：全站 HTTPS + 自定义 TCP Socket（TLS 1.3 / X25519MLKEM768）；Web/兼容：原生 WebSocket |
+| 消息加密 | E2EE：ML-KEM-1024 / X25519+ML-KEM-1024 混合 / PolarLAC-256 + HKDF + AES-256-GCM；可关闭 |
 | 契约生成 | openapi-typescript（REST）+ JSON Schema → TypeScript（WS） |
 | AI 接入（M2） | OpenAI 兼容协议（DeepSeek/Qwen/OpenAI/vLLM 等），本地 Ollama 兜底 |
 | CI | GitHub Actions：服务端 / 前端 / 契约 / Windows 桌面构建 |
@@ -159,7 +175,7 @@ RoboChat/
 │   ├── client-core/             #   平台无关连接 / 同步 / outbox / 缓存内核
 │   └── ui/                      #   无业务设计系统组件
 ├── contracts/                   # 跨端契约（生成物，提交入库）
-├── deploy/                      # Docker Compose、服务端镜像、生产编排
+├── deploy/                      # Docker Compose、Dockerfile、Caddy 与生产编排
 ├── docs/                        # 架构 / 协议 / 数据模型 / 构建 / 协作 / ADR
 ├── scripts/                     # 契约生成、图标、构建、签名、修复脚本
 └── .github/workflows/           # CI 与发布流水线
