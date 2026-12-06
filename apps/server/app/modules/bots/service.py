@@ -81,7 +81,11 @@ class BotService:
         return BotOut.model_validate(bot)
 
     async def list_bots(self, user: User) -> BotListOut:
-        bots = await self._repo.list_bots(user.id)
+        bots = (
+            await self._repo.list_all_bots()
+            if user.is_superuser
+            else await self._repo.list_bots(user.id)
+        )
         return BotListOut(items=[BotOut.model_validate(bot) for bot in bots], total=len(bots))
 
     async def get_bot(self, user: User, bot_id: uuid.UUID) -> BotOut:
@@ -262,7 +266,7 @@ class BotService:
         bot = await self._repo.get_active_bot(bot_id)
         if bot is None:
             raise NotFoundError("Bot 不存在")
-        if bot.owner_id != user.id:
+        if bot.owner_id != user.id and not user.is_superuser:
             raise ForbiddenError("只能操作自己的 Bot")
         return bot
 

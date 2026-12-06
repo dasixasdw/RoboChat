@@ -2580,6 +2580,11 @@
           "title": "Id",
           "type": "string"
         },
+        "is_superuser": {
+          "default": false,
+          "title": "Is Superuser",
+          "type": "boolean"
+        },
         "status": {
           "title": "Status",
           "type": "string"

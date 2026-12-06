@@ -74,6 +74,12 @@ class Settings(BaseSettings):
     # --- 文件传输（M3-FILES） ---
     #: 密文存储根目录（本地磁盘实现；生产可挂载独立卷，后续切 S3/MinIO）
     files_storage_root: str = "storage"
+
+    # --- root 管理员（首次启动自动创建，初始密码写入本地文件） ---
+    root_seed_enabled: bool = True
+    root_username: str = "root"
+    # 默认写到 FILES_STORAGE_ROOT 的上一级（容器内 /data/root-initial-password）
+    root_password_file: str | None = None
     #: 单次上传的密文上限（字节）
     files_max_bytes: int = Field(default=32 * 1024 * 1024, gt=0)
     #: 单用户密文配额（字节）

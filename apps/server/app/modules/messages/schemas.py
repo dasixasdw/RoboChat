@@ -66,6 +66,11 @@ class CipherEnvelope(BaseModel):
 
     @model_validator(mode="after")
     def _check_shape(self) -> CipherEnvelope:
+        if self.v == 0:
+            # 明文模式（用户关闭 E2EE）：服务端仍然只做原样存储，不做内容解析。
+            if "text" not in self.body:
+                raise ValueError("明文信封必须包含 body.text")
+            return self
         if "iv" not in self.body or "ct" not in self.body:
             msg = "body 必须包含 iv 与 ct"
             raise ValueError(msg)

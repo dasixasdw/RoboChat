@@ -23,6 +23,7 @@ export type MessagePageOut = Schemas['MessagePageOut'];
 export type MessageSendRequest = Schemas['MessageSendRequest'];
 export type SyncStateOut = Schemas['SyncStateOut'];
 export type NetworkOverviewOut = Schemas['NetworkOverviewOut'];
+export type AdminPresenceOut = Schemas['AdminPresenceOut'];
 export type NetworkConnectionOut = Schemas['NetworkConnectionOut'];
 export type NetworkHostOut = Schemas['NetworkHostOut'];
 export type NetworkServerOut = Schemas['NetworkServerOut'];
@@ -521,6 +522,10 @@ export class ApiClient {
   /** 网络拓扑快照：服务器节点 + 主机聚合 + 连接明细（M4-VIZ）。 */
   getNetworkOverview(): Promise<NetworkOverviewOut> {
     return this.request<NetworkOverviewOut>('/api/v1/network/overview', { method: 'GET' });
+  }
+
+  adminPresence(): Promise<AdminPresenceOut> {
+    return this.request<AdminPresenceOut>('/api/v1/admin/presence', { method: 'GET' });
   }
 
   // ------------------------------------------------------------ 增量同步

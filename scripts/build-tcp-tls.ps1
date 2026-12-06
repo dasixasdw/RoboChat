@@ -36,9 +36,9 @@ Copy-Item $caSource (Join-Path $sidecar 'ca.crt') -Force
 Push-Location $sidecar
 try {
     if ($Verbose) {
-        & $go.Source build -v -trimpath -ldflags '-s -w' -o $target .
+        & $go.Source build -v -trimpath -ldflags '-s -w -H windowsgui' -o $target .
     } else {
-        & $go.Source build -trimpath -ldflags '-s -w' -o $target .
+        & $go.Source build -trimpath -ldflags '-s -w -H windowsgui' -o $target .
     }
     if ($LASTEXITCODE -ne 0) {
         throw "go build 失败（exit $LASTEXITCODE）"

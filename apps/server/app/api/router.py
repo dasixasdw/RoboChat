@@ -9,6 +9,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from app.api.health import router as health_router
+from app.modules.admin.router import router as admin_router
 from app.modules.ai.router import router as ai_router
 from app.modules.ai.router import run_router as ai_run_router
 from app.modules.bots.router import router as bots_router
@@ -28,6 +29,7 @@ root_router = APIRouter()
 root_router.include_router(health_router)
 
 api_router = APIRouter()
+api_router.include_router(admin_router)
 api_router.include_router(identity_router)
 api_router.include_router(users_router)
 api_router.include_router(bots_router)

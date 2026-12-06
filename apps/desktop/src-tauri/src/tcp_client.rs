@@ -150,12 +150,20 @@ async fn start_sidecar(
     server: &str,
 ) -> Result<(u16, tokio::process::Child), String> {
     let path = resolve_sidecar(app)?;
-    let mut child = Command::new(&path)
+    let mut command = Command::new(&path);
+    command
         .arg("--server")
         .arg(server)
         .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
-        .kill_on_drop(true)
+        // 不继承 stderr：否则 Windows 上 Go 控制台程序会弹/带出黑框
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    {
+        // CREATE_NO_WINDOW：即使 sidecar 是控制台子系统，也不创建控制台窗口
+        command.creation_flags(0x0800_0000);
+    }
+    let mut child = command
         .spawn()
         .map_err(|error| format!("启动 TCP TLS 代理失败: {error}"))?;
 

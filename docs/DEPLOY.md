@@ -288,6 +288,24 @@ docker compose -f deploy/compose.prod.yml --env-file deploy/.env.prod \
 5. **上传 413**：单次上限默认 32 MiB（`FILES_MAX_BYTES`），反代也要放宽 body 大小
    （Caddy 默认无限制；Nginx 需 `client_max_body_size`）。
 
+## 10. root 管理员
+
+服务端首次启动会自动创建 `root`（`is_superuser=true`），初始密码随机生成，
+只写入容器内 `/data/root-initial-password`（权限 600）：
+
+```bash
+docker compose -f deploy/compose.prod.yml --env-file deploy/.env.prod \
+  exec server cat /data/root-initial-password
+```
+
+root 登录后可访问：
+
+- `GET /api/v1/admin/presence`：全体在线用户；
+- `GET /api/v1/admin/bots` / 桌面「管理中心」：全部 Bot；
+- 普通用户的 Bot 详情/更新/删除接口对 root 放开 owner 校验。
+
+密码文件只在本机可读，不会写入日志或数据库明文；请登录后尽快修改密码。
+
 ## 10. 安全基线
 
 - 只开放 22/80/443；8000 绑回环；PostgreSQL/Redis 不对宿主机发布端口。

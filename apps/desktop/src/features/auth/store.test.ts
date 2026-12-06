@@ -72,6 +72,7 @@ const USER: UserOut = {
   avatar_url: null,
   bio: null,
   status: 'active',
+  is_superuser: false,
   created_at: '2026-01-01T00:00:00Z',
 };
 

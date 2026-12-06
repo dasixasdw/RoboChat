@@ -30,6 +30,7 @@ from app.core.ratelimit import RateLimitMiddleware
 from app.core.redis import close_redis, init_redis
 from app.core.storage import LocalDiskStorage, prepare_storage_root
 from app.core.tasking import InlineTaskQueue
+from app.modules.admin.root_seed import ensure_root_user
 from app.modules.ai.bot_crypto import set_bot_crypto
 from app.modules.ai.bridge import AIRedisEventBridge
 from app.modules.ai.worker import AIRunWorker
@@ -90,6 +91,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "auto_create_tables_enabled",
                 hint="仅限开发环境；生产请使用 Alembic 迁移",
             )
+        try:
+            await ensure_root_user(app_settings)
+        except Exception as exc:  # 数据库尚未迁移等场景不应阻塞服务启动
+            logger.exception("root_seed_failed", error=str(exc))
+
         redis = await init_redis(app_settings)
 
         # 文件密文存储自检：Linux 部署的挂载卷权限问题在启动阶段暴露，而不是首个上传 500

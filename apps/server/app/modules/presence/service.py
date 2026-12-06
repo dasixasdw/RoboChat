@@ -66,6 +66,10 @@ class PresenceService:
     async def get_many(self, user_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, PresenceRecord]:
         return await self._store.get_many(user_ids)
 
+    async def online_user_ids(self) -> list[uuid.UUID]:
+        """管理员：当前所有在线用户（Redis SCAN / 内存实现）。"""
+        return await self._store.online_user_ids()
+
     # ----------------------------------------------------------------- 内部
     async def _publish(self, record: PresenceRecord) -> None:
         try:

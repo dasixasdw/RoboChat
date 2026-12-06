@@ -38,6 +38,10 @@ class BotRepository:
         statement = select(Bot).where(Bot.id.in_(bot_ids), Bot.deleted_at.is_(None))
         return list((await self._session.execute(statement)).scalars())
 
+    async def list_all_bots(self) -> list[Bot]:
+        statement = select(Bot).where(Bot.deleted_at.is_(None)).order_by(Bot.created_at.desc())
+        return list((await self._session.execute(statement)).scalars())
+
     async def list_bots(self, owner_id: uuid.UUID) -> list[Bot]:
         statement = (
             select(Bot)

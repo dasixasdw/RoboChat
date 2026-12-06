@@ -19,6 +19,7 @@ class UserOut(BaseModel):
     avatar_url: str | None = None
     bio: str | None = None
     status: str
+    is_superuser: bool = False
     created_at: datetime
 
 

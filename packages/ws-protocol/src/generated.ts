@@ -208,6 +208,7 @@ export type Bio = string | null;
 export type CreatedAt = string;
 export type DisplayName = string;
 export type Id8 = string;
+export type IsSuperuser = boolean;
 export type Status = string;
 export type Username = string;
 /**
@@ -811,6 +812,7 @@ export interface UserOut {
   created_at: CreatedAt;
   display_name: DisplayName;
   id: Id8;
+  is_superuser?: IsSuperuser;
   status: Status;
   username: Username;
 }

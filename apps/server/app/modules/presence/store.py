@@ -45,6 +45,8 @@ class PresenceStore(Protocol):
 
     async def get_many(self, user_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, PresenceRecord]: ...
 
+    async def online_user_ids(self) -> list[uuid.UUID]: ...
+
 
 class MemoryPresenceStore:
     """进程内实现（无 Redis 时的降级）。"""
@@ -93,6 +95,9 @@ class MemoryPresenceStore:
     async def get_many(self, user_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, PresenceRecord]:
         return {user_id: await self.get(user_id) for user_id in user_ids}
 
+    async def online_user_ids(self) -> list[uuid.UUID]:
+        return [user_id for user_id in list(self._online) if self._visible(user_id) is not None]
+
     def clear(self) -> None:
         self._online.clear()
         self._last_seen.clear()
@@ -139,6 +144,17 @@ class RedisPresenceStore:
                 user_id=user_id, online=value is not None, last_seen_at=_parse(value)
             )
         return result
+
+    async def online_user_ids(self) -> list[uuid.UUID]:
+        ids: list[uuid.UUID] = []
+        async for key in self._client.scan_iter(match="presence:online:*"):
+            raw = key.decode() if isinstance(key, bytes) else str(key)
+            suffix = raw.rsplit(":", 1)[-1]
+            try:
+                ids.append(uuid.UUID(suffix))
+            except ValueError:
+                continue
+        return ids
 
 
 def _parse(value: str | bytes | None) -> datetime | None:

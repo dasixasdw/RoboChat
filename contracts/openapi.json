@@ -803,6 +803,56 @@
         "title": "AIUsageOut",
         "type": "object"
       },
+      "AdminPresenceItem": {
+        "properties": {
+          "last_seen_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen At"
+          },
+          "online": {
+            "title": "Online",
+            "type": "boolean"
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserOut"
+          }
+        },
+        "required": [
+          "user",
+          "online"
+        ],
+        "title": "AdminPresenceItem",
+        "type": "object"
+      },
+      "AdminPresenceOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AdminPresenceItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "AdminPresenceOut",
+        "type": "object"
+      },
       "AuthResponse": {
         "properties": {
           "tokens": {
@@ -3670,6 +3720,11 @@
             "title": "Id",
             "type": "string"
           },
+          "is_superuser": {
+            "default": false,
+            "title": "Is Superuser",
+            "type": "boolean"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -3792,6 +3847,58 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/admin/bots": {
+      "get": {
+        "operationId": "admin_bots_api_v1_admin_bots_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BotListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "全部 Bot（root）",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/presence": {
+      "get": {
+        "operationId": "admin_presence_api_v1_admin_presence_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPresenceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "全体在线用户（root）",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/ai/bots/runs": {
       "post": {
         "operationId": "start_bot_run_api_v1_ai_bots_runs_post",

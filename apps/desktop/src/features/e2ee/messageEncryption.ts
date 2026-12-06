@@ -4,6 +4,7 @@ import { ApiError } from '@robochat/shared';
 
 import { apiClient } from '../auth/api';
 import { getE2eeClient } from './e2eeManager';
+import { loadE2eeMode } from './mode';
 import { loadPeerKey, savePeerKey } from './peerKeyCache';
 
 /** 可诊断的 E2EE 发送/解密错误（不含私钥/identity/token 内容）。 */
@@ -72,6 +73,16 @@ export async function encryptMessageForSend(
   conversationId: string,
   currentUserId: string,
 ): Promise<CipherEnvelopeV2> {
+  const mode = loadE2eeMode();
+  if (mode === 'off') {
+    // 用户显式关闭 E2EE：发送 v=0 明文信封；服务端仍按密文容器原样存储。
+    return {
+      v: 0,
+      alg: 'NONE',
+      body: { text: plaintext },
+      keys: {},
+    } as unknown as CipherEnvelopeV2;
+  }
   try {
     const recipients = await resolveRecipients(conversationId, currentUserId);
     return await encryptForRecipients(plaintext, recipients, currentUserId);
@@ -137,7 +148,15 @@ export async function encryptForRecipients(
 ): Promise<CipherEnvelopeV2> {
   const client = getE2eeClient(currentUserId);
   if (client === null) throw new E2eeMessageError('E2EE 尚未初始化', 'E2EE_NOT_READY');
-  const algorithmId = recipients.some((r) => r.isBot) ? pickBotAlgorithm(client) : undefined;
+  const mode = loadE2eeMode();
+  const algorithmId =
+    mode === 'polar-lac-256'
+      ? 'polar-lac-256'
+      : mode === 'ml-kem-1024'
+        ? 'ml-kem-1024'
+        : recipients.some((r) => r.isBot)
+          ? pickBotAlgorithm(client)
+          : undefined;
   return client.encrypt(
     plaintext,
     recipients.map((r) => ({ userId: r.userId, publicKeyBundle: r.publicKeyBundle })),
@@ -197,6 +216,10 @@ export async function decryptMessageContent(
   content: unknown,
   currentUserId: string,
 ): Promise<string> {
+  const plain = content as { v?: number; body?: { text?: string } } | null;
+  if (plain?.v === 0 && typeof plain.body?.text === 'string') {
+    return plain.body.text;
+  }
   const client = getE2eeClient(currentUserId);
   if (client === null) throw new E2eeMessageError('E2EE 尚未初始化', 'E2EE_NOT_READY');
   return client.decrypt(content as CipherEnvelopeV2);

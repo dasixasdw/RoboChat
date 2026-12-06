@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
 from app.core.db import get_session
-from app.core.errors import UnauthorizedError
+from app.core.errors import ForbiddenError, UnauthorizedError
 from app.core.security import AccessTokenClaims, TokenError, TokenExpiredError, decode_access_token
 from app.modules.identity import IdentityService
 from app.modules.users import User, UserService
@@ -74,6 +74,16 @@ async def get_current_user(auth: AuthContextDep) -> User:
 
 
 CurrentUserDep = Annotated[User, Depends(get_current_user)]
+
+
+async def require_superuser(user: CurrentUserDep) -> User:
+    """仅 root 管理员可访问的接口依赖。"""
+    if not user.is_superuser:
+        raise ForbiddenError("需要管理员权限")
+    return user
+
+
+AdminUserDep = Annotated[User, Depends(require_superuser)]
 
 
 async def get_optional_user(

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useAuthStore } from '../../features/auth/store';
 import { useAlgorithmInitStore } from '../../features/e2ee/algorithmInit';
 import { switchAlgorithm, useE2eeStore } from '../../features/e2ee/e2eeManager';
+import { loadE2eeMode, modeLabel, saveE2eeMode, type E2eeMode } from '../../features/e2ee/mode';
 import { AlgorithmSettings } from '../../features/settings/AlgorithmSettings';
 import { NotificationsSettings } from '../../features/notifications/NotificationsSettings';
 import { UsageSettings } from '../../features/usage/UsageSettings';
@@ -17,6 +18,7 @@ export function SettingsPage() {
   const userId = useAuthStore((state) => state.user?.id ?? null);
   const wasmStatus = useAlgorithmInitStore((state) => state.status);
   const [switchError, setSwitchError] = useState<string | null>(null);
+  const [mode, setMode] = useState<E2eeMode>(() => loadE2eeMode());
 
   function handleSwitch(algorithmId: string) {
     if (userId == null) return;
@@ -41,6 +43,37 @@ export function SettingsPage() {
             返回聊天
           </Link>
         </header>
+        <section className="mb-5 rounded-xl border border-slate-800 bg-slate-900/60 p-3">
+          <p className="mb-2 text-xs text-slate-400">加密模式</p>
+          <div className="space-y-2">
+            {(['auto', 'ml-kem-1024', 'polar-lac-256', 'off'] as E2eeMode[]).map((value) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => {
+                  setMode(value);
+                  saveE2eeMode(value);
+                  if (value !== 'off' && value !== 'auto' && userId != null) {
+                    const result = switchAlgorithm(userId, value);
+                    if (!result.ok) setSwitchError(result.error ?? '切换失败');
+                  }
+                }}
+                className={`w-full rounded-lg border px-3 py-2 text-left text-xs transition ${
+                  mode === value
+                    ? 'border-indigo-500/60 bg-indigo-500/15 text-indigo-200'
+                    : 'border-slate-800 bg-slate-950/40 text-slate-300 hover:border-slate-700'
+                }`}
+              >
+                {modeLabel(value)}
+                {mode === value ? ' · 当前' : ''}
+              </button>
+            ))}
+          </div>
+          <p className="mt-2 text-[11px] text-slate-500">
+            关闭后消息以明文发送（服务端仍按密文容器原样存储，不做内容解析）；ML-KEM/PolarLAC 均为抗量子 KEM + AES-256-GCM。
+          </p>
+        </section>
+
         <AlgorithmSettings
           initialized={status === 'initialized'}
           currentAlgorithmId={currentAlgorithmId}

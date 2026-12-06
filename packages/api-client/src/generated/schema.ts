@@ -5,6 +5,40 @@
  * 重新生成：pnpm contracts
  */
 export interface paths {
+    "/api/v1/admin/bots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 全部 Bot（root） */
+        get: operations["admin_bots_api_v1_admin_bots_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/presence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 全体在线用户（root） */
+        get: operations["admin_presence_api_v1_admin_presence_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai/bots/runs": {
         parameters: {
             query?: never;
@@ -1176,6 +1210,21 @@ export interface components {
              * @default 0
              */
             total_tokens: number;
+        };
+        /** AdminPresenceItem */
+        AdminPresenceItem: {
+            /** Last Seen At */
+            last_seen_at?: string | null;
+            /** Online */
+            online: boolean;
+            user: components["schemas"]["UserOut"];
+        };
+        /** AdminPresenceOut */
+        AdminPresenceOut: {
+            /** Items */
+            items: components["schemas"]["AdminPresenceItem"][];
+            /** Total */
+            total: number;
         };
         /** AuthResponse */
         AuthResponse: {
@@ -2546,6 +2595,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Is Superuser
+             * @default false
+             */
+            is_superuser: boolean;
             /** Status */
             status: string;
             /** Username */
@@ -2592,6 +2646,46 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    admin_bots_api_v1_admin_bots_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BotListOut"];
+                };
+            };
+        };
+    };
+    admin_presence_api_v1_admin_presence_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPresenceOut"];
+                };
+            };
+        };
+    };
     start_bot_run_api_v1_ai_bots_runs_post: {
         parameters: {
             query?: never;
