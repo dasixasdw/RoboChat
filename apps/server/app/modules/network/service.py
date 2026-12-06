@@ -93,7 +93,7 @@ class NetworkOverviewService:
                 uptime_seconds=max(0, int((now - self._started_at).total_seconds())),
                 http_port=None,
                 tcp_enabled=self._settings.tcp_enabled,
-                tcp_host=self._settings.tcp_host if is_privileged else None,
+                tcp_host=self._settings.tcp_host if is_privileged else "",
                 tcp_port=self._settings.tcp_port,
                 tcp_tls=self._settings.tcp_tls_terminated,
             ),
