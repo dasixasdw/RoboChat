@@ -38,6 +38,14 @@ export interface SyncApplyResult {
   buffered: number;
 }
 
+/** 服务端 `message.recalled` 事件的载荷（撤回只带定位信息，不带正文）。 */
+export interface SyncRecallUpdate {
+  message_id: string;
+  conversation_id: string;
+  seq: number;
+  status?: string;
+}
+
 export interface SyncEngineOptions {
   /** 每会话最多在内存中保留的消息数，默认 1000。 */
   maxMessagesPerConversation?: number;
@@ -215,6 +223,32 @@ export class SyncEngine {
         committed,
         buffered: state.pending.size,
       };
+    });
+  }
+
+  /**
+   * 应用「消息已撤回」的实时通知。
+   *
+   * 撤回不产生新 seq、`/sync/after` 补不到，所以必须由服务端主动推 `message.recalled`。
+   * 这里只改本地已有的那条消息（committed 或 pending）：清空内容、置 `status=recalled`，
+   * 然后 `notifyChange()` 让 UI 立刻重渲染成「已撤回」。
+   *
+   * 本地还没有这条消息时返回 false（例如离线期间被撤回、且尚未补拉）；
+   * 这种情况由后续重新拉历史时拿到 `status=recalled` 的消息来收敛。
+   */
+  applyRecall(update: SyncRecallUpdate): Promise<boolean> {
+    return this.exclusive(() => {
+      const state = this.conversations.get(update.conversation_id);
+      if (state === undefined) return false;
+      const inCommitted = state.committed.get(update.seq);
+      const existing = inCommitted ?? state.pending.get(update.seq);
+      if (existing === undefined) return false;
+      if (existing.status === 'recalled') return false;
+      const next: SyncMessage = { ...existing, status: 'recalled', content: {} };
+      if (inCommitted !== undefined) state.committed.set(update.seq, next);
+      else state.pending.set(update.seq, next);
+      this.notifyChange();
+      return true;
     });
   }
 

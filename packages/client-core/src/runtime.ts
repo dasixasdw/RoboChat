@@ -107,6 +107,12 @@ export class ClientCoreRuntime {
           buffered,
         };
       }
+      case 'message.recalled': {
+        // 撤回不产生新 seq：服务端主动推，这里把本地消息改成「已撤回」并通知 UI。
+        const applied = await this.options.sync.applyRecall(event.data);
+        if (applied) await this.persist();
+        return { handled: true, kind: 'message', committed: 0, buffered: 0 };
+      }
       case 'message.ack': {
         const applied = await this.options.outbox.acknowledge(event.data);
         await this.persist();
