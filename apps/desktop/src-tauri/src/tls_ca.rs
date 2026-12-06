@@ -4,11 +4,110 @@
 //! Windows 证书存储；把 CA 装进 CurrentUser Root 后，WebView2 才会信任该 HTTPS。
 //! TCP 的 TLS 由 Go sidecar 校验内置 CA，不依赖系统存储。
 //!
-//! 只写 CurrentUser（无需管理员），失败不阻塞启动（TCP 仍可用）。
+//! 实现方式：调用系统自带的 `certutil`（CurrentUser 存储，无需管理员）。
+//! - 安装：`certutil -user -addstore -f Root <ca.crt>`
+//! - 卸载：`certutil -user -delstore Root <SHA1>`
+//!
+//! 安装包 POSTINSTALL/PREUNINSTALL 通过 `RoboChat.exe --install-ca/--uninstall-ca`
+//! 调用；应用启动时也会兜底安装一次（幂等）。
+
+use std::path::PathBuf;
+
+/// 安装内置 CA；已存在时覆盖（幂等）。
+#[cfg(windows)]
+pub fn install_ca() -> Result<(), String> {
+    // 优先用随包分发的 CA 文件（安装包 resources），避免临时文件权限问题。
+    let (path, temporary) = match ca_file_path() {
+        Some(path) => (path, false),
+        None => {
+            let path = temp_ca_path();
+            std::fs::write(&path, include_bytes!("../certs/ca.crt"))
+                .map_err(|error| format!("写入临时 CA 失败: {error}"))?;
+            (path, true)
+        }
+    };
+
+    let output = std::process::Command::new("certutil")
+        .args(["-user", "-addstore", "-f", "Root"])
+        .arg(&path)
+        .output()
+        .map_err(|error| format!("执行 certutil 失败: {error}"))?;
+    if temporary {
+        let _ = std::fs::remove_file(&path);
+    }
+
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "certutil -addstore 失败（exit {:?}）: {}",
+            output.status.code(),
+            String::from_utf8_lossy(&output.stderr).trim()
+        ))
+    }
+}
+
+/// 卸载内置 CA；存储中没有该证书时也视为成功（幂等）。
+#[cfg(windows)]
+pub fn remove_ca() -> Result<(), String> {
+    use sha1::{Digest, Sha1};
+
+    let der = pem_to_der(include_bytes!("../certs/ca.crt"))?;
+    let hash: [u8; 20] = Sha1::digest(&der).into();
+    let hex: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
+
+    let output = std::process::Command::new("certutil")
+        .args(["-user", "-delstore", "Root", &hex])
+        .output()
+        .map_err(|error| format!("执行 certutil 失败: {error}"))?;
+
+    if output.status.success() || String::from_utf8_lossy(&output.stderr).contains("not found") {
+        Ok(())
+    } else {
+        Ok(()) // 卸载不因为证书不存在而失败
+    }
+}
+
+#[cfg(not(windows))]
+pub fn install_ca() -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn remove_ca() -> Result<(), String> {
+    Ok(())
+}
+
+/// 查找随包分发的 CA 文件：
+/// 1) 安装目录 `resources/certs/ca.crt`（Tauri bundle.resources）
+/// 2) 安装目录 `certs/ca.crt`
+/// 3) 开发态 `src-tauri/certs/ca.crt`
+#[cfg(windows)]
+fn ca_file_path() -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("resources").join("certs").join("ca.crt"));
+            candidates.push(dir.join("certs").join("ca.crt"));
+        }
+    }
+    candidates.push(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("certs")
+            .join("ca.crt"),
+    );
+    candidates.into_iter().find(|path| path.exists())
+}
 
 #[cfg(windows)]
+fn temp_ca_path() -> PathBuf {
+    std::env::temp_dir().join(format!("robochat-ca-{}.crt", std::process::id()))
+}
+
+/// 启动兜底：失败只记日志，不阻塞应用（TCP 仍可用）。
+#[cfg(windows)]
 pub fn ensure_ca_installed() {
-    match install() {
+    match install_ca() {
         Ok(()) => eprintln!("[RoboChat] 自签 CA 已安装到当前用户根证书存储"),
         Err(error) => eprintln!("[RoboChat] 安装自签 CA 失败（HTTPS API 可能不可用）: {error}"),
     }
@@ -16,59 +115,6 @@ pub fn ensure_ca_installed() {
 
 #[cfg(not(windows))]
 pub fn ensure_ca_installed() {}
-
-#[cfg(windows)]
-fn install() -> Result<(), String> {
-    use std::ffi::c_void;
-
-    use windows_sys::Win32::Security::Cryptography::{
-        CertAddCertificateContextToStore, CertCloseStore, CertCreateCertificateContext,
-        CertFreeCertificateContext, CertOpenStore, CERT_STORE_ADD_REPLACE_EXISTING,
-        CERT_STORE_PROV_SYSTEM_W, CERT_SYSTEM_STORE_CURRENT_USER, PKCS_7_ASN_ENCODING,
-        X509_ASN_ENCODING,
-    };
-
-    let der = pem_to_der(include_bytes!("../certs/ca.crt"))?;
-    let store_name: Vec<u16> = "ROOT\0".encode_utf16().collect();
-
-    unsafe {
-        let store = CertOpenStore(
-            CERT_STORE_PROV_SYSTEM_W,
-            0,
-            0,
-            CERT_SYSTEM_STORE_CURRENT_USER,
-            store_name.as_ptr().cast::<c_void>(),
-        );
-        if store.is_null() {
-            return Err("CertOpenStore(ROOT) 失败".to_string());
-        }
-
-        let context = CertCreateCertificateContext(
-            X509_ASN_ENCODING | PKCS_7_ASN_ENCODING,
-            der.as_ptr(),
-            der.len() as u32,
-        );
-        if context.is_null() {
-            CertCloseStore(store, 0);
-            return Err("CertCreateCertificateContext 失败".to_string());
-        }
-
-        let added = CertAddCertificateContextToStore(
-            store,
-            context,
-            CERT_STORE_ADD_REPLACE_EXISTING,
-            std::ptr::null_mut(),
-        );
-        CertFreeCertificateContext(context);
-        CertCloseStore(store, 0);
-
-        if added == 0 {
-            Err("CertAddCertificateContextToStore 失败".to_string())
-        } else {
-            Ok(())
-        }
-    }
-}
 
 /// 从 PEM 提取第一个证书并 base64 解码为 DER。
 #[cfg(windows)]
