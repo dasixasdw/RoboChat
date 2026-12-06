@@ -1,0 +1,105 @@
+"""网络拓扑快照服务。
+
+数据源是进程内 ``ConnectionManager``：每条实时连接（WS 或 TCP）在注册时记录
+传输类型、对端 IP/端口、连接时间；会话循环持续更新最后活动时间与事件计数。
+本服务只做**只读聚合**，不改变连接状态。
+
+局限（与实验环境一致）：连接表在进程内，多实例部署时每个实例只能看到自己的
+连接；如需全局视图，需要把连接计数下沉到 Redis（与在线状态的演进路径一致）。
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import UTC, datetime
+
+from app.core.config import Settings
+from app.modules.network.schemas import (
+    NetworkConnectionOut,
+    NetworkHostOut,
+    NetworkOverviewOut,
+    NetworkServerOut,
+)
+from app.modules.realtime import Connection, ConnectionManager, get_connection_manager
+
+
+def _to_datetime(timestamp: float) -> datetime:
+    return datetime.fromtimestamp(timestamp, tz=UTC)
+
+
+def _connection_out(connection: Connection) -> NetworkConnectionOut:
+    connection.refresh_metrics()
+    return NetworkConnectionOut(
+        connection_id=connection.connection_id,
+        user_id=connection.user_id,
+        display_name=connection.display_name,
+        transport=connection.transport_kind,
+        peer_ip=connection.peer_ip,
+        peer_port=connection.peer_port,
+        connected_at=_to_datetime(connection.connected_at),
+        last_seen_at=_to_datetime(connection.last_seen_at),
+        events_in=connection.events_in,
+        events_out=connection.events_out,
+        bytes_in=connection.bytes_in,
+        bytes_out=connection.bytes_out,
+    )
+
+
+class NetworkOverviewService:
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        started_at: datetime,
+        manager: ConnectionManager | None = None,
+    ) -> None:
+        self._settings = settings
+        self._started_at = started_at
+        #: 默认读进程内全局连接表；测试可注入独立实例，避免用例间串场
+        self._manager = manager or get_connection_manager()
+
+    async def overview(self) -> NetworkOverviewOut:
+        now = datetime.now(UTC)
+        connections = list(self._manager.connections())
+        items = [_connection_out(connection) for connection in connections]
+
+        hosts: dict[str, NetworkHostOut] = {}
+        grouped: dict[str, list[NetworkConnectionOut]] = defaultdict(list)
+        for item in items:
+            grouped[item.peer_ip or "unknown"].append(item)
+        for peer_ip, group in grouped.items():
+            users = sorted({item.user_id for item in group}, key=str)
+            transports = sorted({item.transport for item in group})
+            hosts[peer_ip] = NetworkHostOut(
+                peer_ip=peer_ip,
+                connections=len(group),
+                users=users,
+                transports=transports,
+                last_seen_at=max(item.last_seen_at for item in group),
+            )
+
+        return NetworkOverviewOut(
+            server=NetworkServerOut(
+                name="RoboChat Server",
+                version=self._settings.app_version,
+                environment=self._settings.environment,
+                started_at=self._started_at,
+                uptime_seconds=max(0, int((now - self._started_at).total_seconds())),
+                http_port=None,
+                tcp_enabled=self._settings.tcp_enabled,
+                tcp_host=self._settings.tcp_host,
+                tcp_port=self._settings.tcp_port,
+                tcp_tls=self._settings.tcp_tls_terminated,
+            ),
+            hosts=sorted(hosts.values(), key=lambda host: (-host.connections, host.peer_ip)),
+            connections=sorted(items, key=lambda item: item.connected_at),
+            total_connections=len(items),
+            total_hosts=len(hosts),
+            total_users=len({item.user_id for item in items}),
+            ws_connections=sum(1 for item in items if item.transport == "ws"),
+            tcp_connections=sum(1 for item in items if item.transport == "tcp"),
+            generated_at=now,
+        )
+
+
+__all__ = ["NetworkOverviewService"]

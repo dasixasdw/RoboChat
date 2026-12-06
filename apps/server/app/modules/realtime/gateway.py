@@ -88,10 +88,24 @@ async def _load_authenticated_user(settings: Settings, token: str) -> UserOut:
 async def handle_connection(websocket: WebSocket, settings: Settings) -> None:
     """WebSocket 入口：升级后交给通用会话循环。"""
     await websocket.accept()
-    await run_transport_session(WebSocketTransport(websocket), settings)
+    client = getattr(websocket, "client", None)
+    await run_transport_session(
+        WebSocketTransport(websocket),
+        settings,
+        transport_kind="ws",
+        peer_ip=client.host if client is not None else None,
+        peer_port=client.port if client is not None else None,
+    )
 
 
-async def run_transport_session(transport: JsonTransport, settings: Settings) -> None:
+async def run_transport_session(
+    transport: JsonTransport,
+    settings: Settings,
+    *,
+    transport_kind: str = "ws",
+    peer_ip: str | None = None,
+    peer_port: int | None = None,
+) -> None:
     """处理一条实时连接的完整生命周期（WebSocket 与 TCP 共用）。"""
     manager = get_connection_manager()
 
@@ -162,6 +176,10 @@ async def run_transport_session(transport: JsonTransport, settings: Settings) ->
         transport=transport,
         user_id=user.id,
         send_timeout_seconds=settings.ws_send_timeout_seconds,
+        transport_kind=transport_kind,
+        peer_ip=peer_ip,
+        peer_port=peer_port,
+        display_name=user.display_name,
     )
     if not manager.register(connection):
         await _safe_send(
@@ -185,6 +203,7 @@ async def run_transport_session(transport: JsonTransport, settings: Settings) ->
         await connection.send_json(dump(auth_ok_event(user=user, settings=settings)))
         while True:
             raw = await transport.receive_json()
+            connection.record_inbound()
             await _dispatch(connection, raw, settings)
     except (WebSocketDisconnect, asyncio.IncompleteReadError, ConnectionError):
         logger.info("ws_client_disconnected", user_id=str(user.id))
