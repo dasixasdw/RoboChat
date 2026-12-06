@@ -79,11 +79,15 @@ jobs:
         env:
           ROBOCHAT_CA_CERT: ${{ secrets.ROBOCHAT_CA_CERT }}
         run: |
-          if ([string]::IsNullOrWhiteSpace($env:ROBOCHAT_CA_CERT)) {
-            throw "缺少仓库 Secret ROBOCHAT_CA_CERT（客户端内置 CA，PEM 文本）"
-          }
           New-Item -ItemType Directory -Force apps/desktop/src-tauri/certs | Out-Null
-          [IO.File]::WriteAllText("apps/desktop/src-tauri/certs/ca.crt", $env:ROBOCHAT_CA_CERT.Trim() + "`n", [Text.UTF8Encoding]::new($false))
+          if (-not [string]::IsNullOrWhiteSpace($env:ROBOCHAT_CA_CERT)) {
+            [IO.File]::WriteAllText("apps/desktop/src-tauri/certs/ca.crt", $env:ROBOCHAT_CA_CERT.Trim() + "`n", [Text.UTF8Encoding]::new($false))
+            Write-Host "使用 Secret ROBOCHAT_CA_CERT 作为客户端 CA"
+          } elseif (Test-Path apps/desktop/src-tauri/certs/ca.crt) {
+            Write-Host "使用仓库内 certs/ca.crt 作为客户端 CA"
+          } else {
+            throw "缺少客户端 CA：设置 Secret ROBOCHAT_CA_CERT 或提交 certs/ca.crt"
+          }
 
       - uses: actions/setup-go@v5
         with:
