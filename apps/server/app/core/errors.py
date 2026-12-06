@@ -48,6 +48,16 @@ class ErrorCode:
     BOT_REPLY_ENCRYPT_FAILED = "BOT_REPLY_ENCRYPT_FAILED"
     #: Bot 服务端定稿失败（加密成功但落消息失败）
     BOT_FINALIZE_FAILED = "BOT_FINALIZE_FAILED"
+    #: 模型请求调用了一个不存在的工具
+    TOOL_NOT_FOUND = "TOOL_NOT_FOUND"
+    #: 工具参数校验失败
+    TOOL_VALIDATION_ERROR = "TOOL_VALIDATION_ERROR"
+    #: 工具执行失败
+    TOOL_EXECUTION_ERROR = "TOOL_EXECUTION_ERROR"
+    #: 工具调用循环超过最大轮数
+    TOOL_LOOP_LIMIT = "TOOL_LOOP_LIMIT"
+    #: 结构化 AI 功能（总结/待办）解析模型输出失败
+    AI_FEATURE_ERROR = "AI_FEATURE_ERROR"
 
 
 _HTTP_STATUS_TO_CODE: dict[int, str] = {

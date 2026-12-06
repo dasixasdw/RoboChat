@@ -16,7 +16,13 @@ import httpx
 
 from app.core.config import Settings
 from app.core.errors import AppError, ErrorCode, RateLimitedError
-from app.modules.ai.schemas import AIChatOut, AIChatRequest, AIUsageOut
+from app.modules.ai.schemas import (
+    AIChatOut,
+    AIChatRequest,
+    AIToolCall,
+    AIToolCallFunction,
+    AIUsageOut,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,6 +32,7 @@ class ProviderChunk:
     content: str = ""
     finish_reason: str | None = None
     usage: AIUsageOut | None = None
+    tool_calls: list[AIToolCall] | None = None
 
 
 class ChatProvider(Protocol):
@@ -96,11 +103,18 @@ class AIProvider:
     def _payload(self, request: AIChatRequest, *, stream: bool) -> dict[str, Any]:
         payload: dict[str, Any] = {
             "model": request.model or self._default_model,
-            "messages": [message.model_dump(mode="json") for message in request.messages],
+            "messages": [
+                message.model_dump(mode="json", exclude_none=True)
+                for message in request.messages
+            ],
             "stream": stream,
         }
         if request.temperature is not None:
             payload["temperature"] = request.temperature
+        if request.tools:
+            payload["tools"] = [tool.model_dump(mode="json") for tool in request.tools]
+            if request.tool_choice is not None:
+                payload["tool_choice"] = request.tool_choice
         if stream:
             payload["stream_options"] = {"include_usage": True}
         return payload
@@ -164,6 +178,35 @@ class AIProvider:
             return "".join(parts)
         return ""
 
+    @staticmethod
+    def _tool_calls(raw: Any) -> list[AIToolCall] | None:
+        if not isinstance(raw, list):
+            return None
+        calls: list[AIToolCall] = []
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            function = item.get("function")
+            if not isinstance(function, dict):
+                continue
+            name = function.get("name")
+            if not isinstance(name, str) or not name.strip():
+                continue
+            call_id = item.get("id")
+            if not isinstance(call_id, str) or not call_id.strip():
+                continue
+            arguments = function.get("arguments")
+            calls.append(
+                AIToolCall(
+                    id=call_id,
+                    function=AIToolCallFunction(
+                        name=name,
+                        arguments=arguments if isinstance(arguments, str) else "{}",
+                    ),
+                )
+            )
+        return calls or None
+
     async def complete(self, request: AIChatRequest, api_key: str | None) -> AIChatOut:
         key = self._api_key(api_key)
         payload = self._payload(request, stream=False)
@@ -216,7 +259,12 @@ class AIProvider:
             )
         message = choice.get("message")
         content = self._content(message.get("content") if isinstance(message, dict) else None)
-        if len(content.strip()) == 0:
+        tool_calls = (
+            self._tool_calls(message.get("tool_calls"))
+            if isinstance(message, dict)
+            else None
+        )
+        if len(content.strip()) == 0 and not tool_calls:
             raise AppError(
                 ErrorCode.PROVIDER_ERROR,
                 "AI 服务返回了空回复",
@@ -234,6 +282,7 @@ class AIProvider:
             if isinstance(choice.get("finish_reason"), str)
             else None,
             usage=self._usage(body.get("usage")),
+            tool_calls=tool_calls,
         )
 
     async def stream(
@@ -277,6 +326,7 @@ class AIProvider:
             await client.aclose()
             self._raise_upstream_error(response.status_code)
 
+        pending_tool_calls: dict[str, dict[str, str]] = {}
         try:
             async for line in response.aiter_lines():
                 if not line.startswith("data:"):
@@ -296,16 +346,47 @@ class AIProvider:
                 delta = choice.get("delta") if isinstance(choice, dict) else None
                 delta_content = delta.get("content") if isinstance(delta, dict) else None
                 content = self._content(delta_content)
+                delta_tool_calls = delta.get("tool_calls") if isinstance(delta, dict) else None
+                if isinstance(delta_tool_calls, list):
+                    for call in delta_tool_calls:
+                        if not isinstance(call, dict):
+                            continue
+                        index = str(call.get("index", 0))
+                        entry = pending_tool_calls.setdefault(
+                            index, {"id": "", "name": "", "arguments": ""}
+                        )
+                        if isinstance(call.get("id"), str) and call["id"]:
+                            entry["id"] = call["id"]
+                        function = call.get("function")
+                        if isinstance(function, dict):
+                            if isinstance(function.get("name"), str):
+                                entry["name"] = function["name"]
+                            if isinstance(function.get("arguments"), str):
+                                entry["arguments"] += function["arguments"]
                 finish_reason = (
                     choice.get("finish_reason")
                     if isinstance(choice, dict) and isinstance(choice.get("finish_reason"), str)
                     else None
                 )
+                tool_calls: list[AIToolCall] | None = None
+                if finish_reason is not None and pending_tool_calls:
+                    tool_calls = [
+                        AIToolCall(
+                            id=entry["id"] or f"call_{index}",
+                            function=AIToolCallFunction(
+                                name=entry["name"] or "unknown",
+                                arguments=entry["arguments"] or "{}",
+                            ),
+                        )
+                        for index, entry in pending_tool_calls.items()
+                        if entry["name"] or entry["id"]
+                    ] or None
                 if content or usage is not None or finish_reason is not None:
                     yield ProviderChunk(
                         content=content,
                         finish_reason=finish_reason,
                         usage=usage,
+                        tool_calls=tool_calls,
                     )
         except httpx.TimeoutException as exc:
             raise AppError(

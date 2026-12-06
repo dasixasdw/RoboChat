@@ -322,6 +322,11 @@ sequenceDiagram
 | `QUOTA_EXCEEDED` | 429 | — | AI 配额用尽 | ❌ |
 | `CONTEXT_TOO_LONG` | 422 | — | 上下文超模型窗口 | ❌（需清空/截断） |
 | `BOT_CONTEXT_UNAVAILABLE` | 409 | — | Bot 无法解密会话上下文（无 Bot 密钥/格式不支持） | ❌ |
+| `TOOL_NOT_FOUND` | 400 | — | 模型请求调用了未注册的工具 | ❌ |
+| `TOOL_VALIDATION_ERROR` | 422 | — | 工具参数不合法 | ❌ |
+| `TOOL_EXECUTION_ERROR` | 502 | — | 工具执行失败 | ✅（按上游策略） |
+| `TOOL_LOOP_LIMIT` | 502 | — | 工具调用循环超过最大轮数 | ✅ |
+| `AI_FEATURE_ERROR` | 502 | — | 结构化 AI 输出无法解析 | ❌ |
 | `CANCELLED` | — | — | 用户取消 | ❌ |
 | `PROTOCOL_VERSION_UNSUPPORTED` | — | 4400 | 协议版本不支持 | ❌（升级客户端） |
 | `AUTH_TIMEOUT` | — | 4401 | 首帧鉴权超时 | ❌ |

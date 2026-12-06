@@ -10,7 +10,7 @@ import pytest
 from app.core.config import Settings
 from app.core.errors import AppError, ErrorCode
 from app.modules.ai.provider import AIProvider, ProviderRegistry
-from app.modules.ai.schemas import AIChatRequest
+from app.modules.ai.schemas import AIChatRequest, AITool, AIToolFunction
 
 
 def _settings() -> Settings:
@@ -93,6 +93,61 @@ async def test_stream_extracts_content_deltas() -> None:
     )
     chunks = [chunk async for chunk in stream]
     assert chunks == ["你", "好"]
+
+
+async def test_complete_forwards_tools_and_parses_tool_calls() -> None:
+    observed: dict[str, object] = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        observed["body"] = json.loads(request.content)
+        return httpx.Response(
+            200,
+            json={
+                "model": "demo-model",
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": "",
+                            "tool_calls": [
+                                {
+                                    "id": "call_1",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "get_current_time",
+                                        "arguments": "{}",
+                                    },
+                                }
+                            ],
+                        },
+                        "finish_reason": "tool_calls",
+                    }
+                ],
+            },
+        )
+
+    provider = AIProvider(_settings(), transport=httpx.MockTransport(handler))
+    request = AIChatRequest(
+        messages=[{"role": "user", "content": "现在几点"}],
+        tools=[
+            AITool(
+                function=AIToolFunction(
+                    name="get_current_time",
+                    description="获取当前时间",
+                    parameters={"type": "object", "properties": {}},
+                )
+            )
+        ],
+        tool_choice="auto",
+    )
+
+    result = await provider.complete(request, "sk-test")
+
+    assert observed["body"]["tools"][0]["function"]["name"] == "get_current_time"
+    assert observed["body"]["tool_choice"] == "auto"
+    assert result.tool_calls is not None
+    assert result.tool_calls[0].id == "call_1"
+    assert result.tool_calls[0].function.name == "get_current_time"
 
 
 async def test_missing_or_rejected_key_has_safe_error() -> None:

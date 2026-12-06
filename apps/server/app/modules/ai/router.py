@@ -14,16 +14,20 @@ from fastapi.responses import StreamingResponse
 from app.api.deps import CurrentUserDep, SettingsDep
 from app.core.errors import AppError, ErrorCode, ForbiddenError, NotFoundError
 from app.modules.ai.bot import BotSpec
-from app.modules.ai.deps import AIChatServiceDep, AIRunServiceDep
+from app.modules.ai.deps import AIChatServiceDep, AIFeatureServiceDep, AIRunServiceDep
 from app.modules.ai.schemas import (
     AIChatOut,
     AIChatRequest,
     AIConfigOut,
+    AIFeatureRequest,
     AIRunCreateRequest,
     AIRunFinalizeRequest,
     AIRunListOut,
     AIRunOut,
+    AITool,
     BotRunCreateRequest,
+    GroupSummaryOut,
+    TodoExtractionOut,
 )
 
 router = APIRouter(prefix="/ai", tags=["ai"])
@@ -100,6 +104,12 @@ async def chat(
 ) -> AIChatOut | Response:
     if not payload.stream:
         return await service.complete(payload, api_key)
+    if payload.tools:
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            "工具调用暂不支持流式，请设置 stream=false",
+            status_code=422,
+        )
     chunks = await service.open_stream(payload, api_key)
     return StreamingResponse(
         _event_stream(chunks),
@@ -110,6 +120,39 @@ async def chat(
             "X-Accel-Buffering": "no",
         },
     )
+
+
+@router.get("/tools", response_model=list[AITool], summary="列出可用的 AI 工具")
+async def list_ai_tools(_: CurrentUserDep, service: AIChatServiceDep) -> list[AITool]:
+    return service.list_tools()
+
+
+@router.post(
+    "/features/summary",
+    response_model=GroupSummaryOut,
+    summary="群聊消息总结（模型生成结构化 JSON）",
+)
+async def summarize_conversation(
+    payload: AIFeatureRequest,
+    user: CurrentUserDep,
+    service: AIFeatureServiceDep,
+    api_key: AIApiKeyHeader = None,
+) -> GroupSummaryOut:
+    return await service.summarize(user=user, payload=payload, api_key=api_key)
+
+
+@router.post(
+    "/features/todos",
+    response_model=TodoExtractionOut,
+    summary="群聊消息待办事项提取（模型生成结构化 JSON）",
+)
+async def extract_todos(
+    payload: AIFeatureRequest,
+    user: CurrentUserDep,
+    service: AIFeatureServiceDep,
+    api_key: AIApiKeyHeader = None,
+) -> TodoExtractionOut:
+    return await service.extract_todos(user=user, payload=payload, api_key=api_key)
 
 
 @run_router.post(
@@ -228,6 +271,7 @@ async def start_bot_run(
             # 内部调用方（M2-BOT）从 Bot 配置读取凭证后经请求头传入；
             # 更推荐直接调用 AIRunService.start_bot(BotSpec(api_key=...))，避免密钥经过 HTTP。
             api_key=api_key,
+            tools=payload.tools,
         ),
         conversation_id=payload.conversation_id,
         payload=payload,

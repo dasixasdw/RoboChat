@@ -36,8 +36,9 @@ from app.modules.ai.events import (
 from app.modules.ai.principal import AI_PRINCIPAL_ID
 from app.modules.ai.provider import ProviderRegistry
 from app.modules.ai.repository import AIRunRepository
-from app.modules.ai.schemas import AIChatRequest, AIRunCreateRequest, AIUsageOut
+from app.modules.ai.schemas import AIChatRequest, AIRunCreateRequest, AITool, AIUsageOut
 from app.modules.ai.secrets import AISecretBox
+from app.modules.ai.tools import ToolCallRunner, get_default_tool_registry
 from app.modules.conversations import ConversationService
 from app.modules.messages import MessageService
 from app.modules.usage import UsageService
@@ -290,6 +291,11 @@ class AIRunWorker:
             temperature=stored.get("temperature"),
             stream=True,
         )
+        tools = [AITool.model_validate(item) for item in stored.get("tools") or []]
+        request.tools = tools or None
+        if tools:
+            request.stream = False
+            return await self._tool_run(state, request, api_key)
 
         started = time.perf_counter()
         partial_parts: list[str] = []
@@ -392,6 +398,24 @@ class AIRunWorker:
             first_token_ms=first_token_ms,
             elapsed_ms=int((time.perf_counter() - started) * 1000),
             usage=usage,
+        )
+
+    async def _tool_run(
+        self, state: _RunState, request: AIChatRequest, api_key: str | None
+    ) -> _StreamResult:
+        """带工具的运行不流式：执行工具循环后返回最终文本。"""
+        started = time.perf_counter()
+        runner = ToolCallRunner(get_default_tool_registry(), self._settings)
+        provider = self._providers.build(state.provider)
+        out = await runner.run(request, api_key, provider)
+        elapsed_ms = int((time.perf_counter() - started) * 1000)
+        return _StreamResult(
+            content=out.content,
+            provider=provider.name,
+            model=out.model or state.model,
+            first_token_ms=elapsed_ms,
+            elapsed_ms=elapsed_ms,
+            usage=out.usage,
         )
 
     async def _schedule_retry(

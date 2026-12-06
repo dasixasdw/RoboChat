@@ -72,7 +72,7 @@ NSIS *-setup.exe（当前用户安装、免管理员）或 MSI（机器级安装
 | presence | 在线状态、`presence.update` 广播、在线查询 | ✅ 已完成（多实例 Redis 一致性待测） | M2-PRES |
 | bots | Bot CRUD、密钥托管、会话绑定、触发策略 | ✅ 已完成（M2-BOT） | M2-BOT |
 | audit | 审计日志：登录/注册、成员变更、撤回（best-effort，仅元数据） | ✅ 已完成（M3-OPS-2） | M3-OPS |
-| ai | Provider、上下文、流式运行、取消/重试与运行记录 | ✅ 已完成（M2-AI / M2-RUN） | M2-AI / M2-RUN |
+| ai | Provider、上下文、流式运行、取消/重试与运行记录 | ✅ 已完成（M2-AI / M2-RUN；含工具调用循环与群聊总结/待办提取） | M2-AI / M2-RUN |
 | usage | token 计量（用户/Bot/会话维度）、月度配额与 `QUOTA_EXCEEDED`、创建前预检 | 🚧 主链路完成（管理端跨用户待做） | M3-USAGE |
 | files | 文件密文缓存（内容寻址、配额、分享令牌）+ 会话内文件 | ✅ 独立文件传输 / 🚧 会话内文件主链路（link/进度/重试待补） | M3-FILES / M3-FILES-CHAT |
 | notifications | 未读聚合与 `notification.unread` 事件；桌面通知与角标 | 🚧 主链路完成（托盘角标待做） | M3-NOTIFY |

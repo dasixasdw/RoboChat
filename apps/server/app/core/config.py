@@ -112,6 +112,8 @@ class Settings(BaseSettings):
     #: 上下文组装上限（条数与总字符数；token 窗口由 Provider 进一步约束）。
     ai_context_max_messages: int = Field(default=20, ge=1, le=100)
     ai_context_max_chars: int = Field(default=32_000, ge=1_000, le=500_000)
+    #: 一次工具调用循环最多允许的“模型 → 工具”轮数
+    ai_tool_max_rounds: int = Field(default=8, ge=1, le=32)
     #: 单次 AI Run 的硬超时、首个 token 超时、流中间空闲超时（秒）。
     ai_run_timeout_seconds: float = Field(default=90.0, gt=0, le=600)
     ai_first_token_timeout_seconds: float = Field(default=30.0, gt=0, le=300)

@@ -462,10 +462,16 @@
 - [ ] M4-RAG-2 会话上下文与检索结果融合（引用来源）
 - [ ] M4-RAG-3 管理界面与索引重建
 
-### M4-TOOLS · 工具调用 / MCP（⬜）
+### M4-SUMMARY · 群聊总结与待办（🚧 后端结构已落地）
 
-- [ ] M4-TOOLS-1 工具注册表与 JSON Schema 参数校验
-- [ ] M4-TOOLS-2 Function Calling 循环、超时/权限/审计
+- [x] M4-SUMMARY-1 统一 Provider 上的结构化 JSON 输出（总结/待办）
+- [x] M4-SUMMARY-2 接口与返回模型、参数校验与错误码
+- [ ] M4-SUMMARY-3 桌面端入口与群成员解密消息的自动提交（客户端 UI）
+
+### M4-TOOLS · 工具调用 / MCP（🚧 本地 Function Calling 已落地）
+
+- [x] M4-TOOLS-1 工具注册表与 JSON Schema 参数校验
+- [x] M4-TOOLS-2 Function Calling 循环、轮数上限、参数/执行错误码
 - [ ] M4-TOOLS-3 MCP 客户端与外部工具接入示例
 
 ### M4-ORCH · 多 Bot 编排（⬜）

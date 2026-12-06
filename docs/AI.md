@@ -31,6 +31,7 @@ AI_PROVIDER=openai-compatible
 AI_FALLBACK_TO_OLLAMA=false
 AI_CONTEXT_MAX_MESSAGES=20
 AI_CONTEXT_MAX_CHARS=32000
+AI_TOOL_MAX_ROUNDS=8
 AI_RUN_TIMEOUT_SECONDS=90
 AI_FIRST_TOKEN_TIMEOUT_SECONDS=30
 AI_STREAM_IDLE_TIMEOUT_SECONDS=30
@@ -95,6 +96,162 @@ data: [DONE]
 
 桌面端 AI 助手页面会自动组装对话历史并消费这些事件。Bot 管理、会话内上下文注入、
 取消运行和运行记录已由 M2-AI / M2-RUN 提供。
+
+## 工具调用（Function Calling）
+
+`POST /api/v1/ai/chat` 在 `tools` 非空且 `stream=false` 时自动进入工具调用循环，
+而不是单次完成请求。
+服务端会按「模型返回 `tool_calls` → 校验并执行本地工具 → 以 `role="tool"` 回填结果 → 再次请求」
+循环，直到模型给出最终文本或达到 `AI_TOOL_MAX_ROUNDS`。
+最终 `AIChatOut.usage` 会汇总工具循环中所有模型请求的 token 用量。
+
+### 请求参数格式
+
+`tools` 使用 OpenAI-compatible 结构：
+
+```json
+{
+  "messages": [{ "role": "user", "content": "现在几点了？" }],
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "get_current_time",
+        "description": "获取当前 UTC 时间",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "timezone": { "type": "string", "description": "IANA 时区，例如 Asia/Shanghai" }
+          },
+          "additionalProperties": false
+        }
+      }
+    }
+  ],
+  "tool_choice": "auto"
+}
+```
+
+### 模型工具调用与结果回填结构
+
+模型返回的 `AIChatOut.tool_calls` 为：
+
+```json
+{
+  "content": "",
+  "tool_calls": [
+    {
+      "id": "call_abc",
+      "type": "function",
+      "function": { "name": "get_current_time", "arguments": "{}" }
+    }
+  ]
+}
+```
+
+执行后，工具结果作为 `role="tool"` 消息回填，`content` 是 JSON 序列化后的返回值，
+`tool_call_id` 与原调用 ID 对应：
+
+```json
+{ "role": "tool", "content": "{\"iso\":\"2026-12-06T12:00:00+00:00\"}", "tool_call_id": "call_abc" }
+```
+
+内置工具见 `GET /api/v1/ai/tools`：`get_current_time`、`calculator`、`echo`。
+后续服务器后台 / Bot 层可通过 `app.modules.ai.tools.ToolRegistry` 注册新工具；
+Provider、Worker 与工具调用循环无需改动。
+
+安全边界：请求中声明的每个工具都必须已经注册在服务端 `ToolRegistry`，且模型只能调用
+本次请求显式声明的工具。执行参数校验时使用服务端注册表里的规范 JSON Schema，
+不接受请求方伪造同名工具的参数定义。工具名不可重复注册，声明不存在的工具或调用未声明的
+工具都会返回 `TOOL_NOT_FOUND`。
+
+注册自定义工具的最小示例：
+
+```python
+from typing import Any
+
+from app.modules.ai.tools import get_default_tool_registry
+
+
+class LookupMemberTool:
+    name = "lookup_member"
+    description = "按显示名查询当前会话成员"
+    parameters = {
+        "type": "object",
+        "properties": {"display_name": {"type": "string"}},
+        "required": ["display_name"],
+        "additionalProperties": False,
+    }
+
+    async def execute(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        # 生产实现必须在这里再次校验调用者权限，不能只依赖模型判断。
+        return {"display_name": arguments["display_name"], "found": False}
+
+
+get_default_tool_registry().register(LookupMemberTool())
+```
+
+工具执行返回值会由框架 JSON 序列化为 `role="tool"` 的 `content`。若执行抛出 `AppError`，
+运行会以对应的 `TOOL_VALIDATION_ERROR` 或 `TOOL_EXECUTION_ERROR` 终止；若持续返回工具调用
+且超过 `AI_TOOL_MAX_ROUNDS`，则以 `TOOL_LOOP_LIMIT` 终止。
+
+## 群聊总结与待办提取
+
+E2EE 下服务端不保存明文，因此这两个接口由调用方（桌面端 / Bot 层）在本地解密消息后
+随请求提交。接口返回结构化 JSON，而不是自由文本。
+服务端会把消息按顺序封装为带发送者角色的聊天记录，按 `AI_CONTEXT_MAX_CHARS`
+预算优先保留最近内容；最后一条消息可以是用户、助手或 Bot 消息。
+
+### 群聊总结
+
+```http
+POST /api/v1/ai/features/summary
+Authorization: Bearer <robochat-access-token>
+X-AI-API-Key: sk-...
+Content-Type: application/json
+```
+
+```json
+{
+  "conversation_id": "可选：提供时校验当前用户是群成员",
+  "messages": [
+    { "role": "user", "content": "客户端解密后的消息" },
+    { "role": "assistant", "content": "另一条" },
+    { "role": "bot", "content": "Bot 的最后一条回复" }
+  ]
+}
+```
+
+返回：
+
+```json
+{
+  "summary": "一段式总结",
+  "title": "简短标题",
+  "key_points": ["要点1", "要点2"],
+  "action_items": ["行动项1"]
+}
+```
+
+### 待办提取
+
+```http
+POST /api/v1/ai/features/todos
+Authorization: Bearer <robochat-access-token>
+X-AI-API-Key: sk-...
+```
+
+请求体同总结接口，返回：
+
+```json
+{
+  "todos": [
+    { "content": "写周报", "assignee": "张三", "due": "周五", "priority": "high" }
+  ]
+}
+```
+
+模型输出若不符合目标 JSON，会返回 `AI_FEATURE_ERROR`，不会把非法文本透传给调用方。
 
 ## 会话内 AI Run
 
@@ -184,7 +341,23 @@ Content-Type: application/json
   "bot_name": "客服小助手",
   "model": "deepseek-chat",
   "system_prompt": "你是群里的客服助手",
-  "context_limit": 20
+  "context_limit": 20,
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "get_current_time",
+        "description": "获取当前时间",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "timezone": { "type": "string", "description": "IANA 时区，例如 Asia/Shanghai" }
+          },
+          "additionalProperties": false
+        }
+      }
+    }
+  ]
 }
 ```
 
@@ -193,6 +366,7 @@ Content-Type: application/json
   否则返回 403——单靠内部令牌不足以阻止对任意会话发起 Bot 运行。
   仅在明确可信的部署里才可把 `AI_BOT_REQUIRE_CONVERSATION_MEMBERSHIP` 设为 false；
 - 不传 `messages` 时，Worker 用 Bot 加密适配器从会话密文解出上下文；
+- `tools` 非空时 Worker 走工具调用循环（非流式），执行完工具后仍按 Bot 流程加密定稿；
 - M2-BOT 也可以直接调用 `AIRunService.start_bot(bot=BotSpec(...))`，避免凭证经过 HTTP。
 
 ### 服务端 E2EE 适配（`app/modules/ai/bot_crypto.py`）

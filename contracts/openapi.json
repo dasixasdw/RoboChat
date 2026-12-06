@@ -34,6 +34,20 @@
             "title": "Model",
             "type": "string"
           },
+          "tool_calls": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AIToolCall"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool Calls"
+          },
           "usage": {
             "anyOf": [
               {
@@ -94,6 +108,39 @@
               }
             ],
             "title": "Temperature"
+          },
+          "tool_choice": {
+            "anyOf": [
+              {
+                "enum": [
+                  "auto",
+                  "none",
+                  "required"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "工具调用策略（auto/none/required）",
+            "title": "Tool Choice"
+          },
+          "tools": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AITool"
+                },
+                "maxItems": 64,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "可用工具",
+            "title": "Tools"
           }
         },
         "required": [
@@ -121,30 +168,144 @@
         "title": "AIConfigOut",
         "type": "object"
       },
+      "AIFeatureRequest": {
+        "description": "结构化 AI 功能（群聊总结 / 待办提取）请求。\n\nE2EE 下服务端不保存明文，因此历史消息由调用方在本地解密后随请求提交。",
+        "properties": {
+          "conversation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "可选：校验调用者是该会话成员",
+            "title": "Conversation Id"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/AIRunMessage"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Messages",
+            "type": "array"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "enum": [
+                  "openai-compatible",
+                  "ollama"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "maximum": 2.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature"
+          }
+        },
+        "required": [
+          "messages"
+        ],
+        "title": "AIFeatureRequest",
+        "type": "object"
+      },
       "AIMessage": {
         "description": "OpenAI-compatible Chat Completions 消息。",
         "properties": {
           "content": {
+            "default": "",
             "description": "消息正文",
             "maxLength": 32000,
-            "minLength": 1,
             "title": "Content",
             "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
           },
           "role": {
             "description": "消息角色",
             "enum": [
               "system",
               "user",
-              "assistant"
+              "assistant",
+              "tool"
             ],
             "title": "Role",
             "type": "string"
+          },
+          "tool_call_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool Call Id"
+          },
+          "tool_calls": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AIToolCall"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "assistant 工具调用",
+            "title": "Tool Calls"
           }
         },
         "required": [
-          "role",
-          "content"
+          "role"
         ],
         "title": "AIMessage",
         "type": "object"
@@ -519,6 +680,106 @@
           "created_at"
         ],
         "title": "AIRunOut",
+        "type": "object"
+      },
+      "AITool": {
+        "description": "OpenAI-compatible 工具定义。",
+        "properties": {
+          "function": {
+            "$ref": "#/components/schemas/AIToolFunction"
+          },
+          "type": {
+            "const": "function",
+            "default": "function",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "function"
+        ],
+        "title": "AITool",
+        "type": "object"
+      },
+      "AIToolCall": {
+        "description": "模型生成的单个工具调用请求。",
+        "properties": {
+          "function": {
+            "$ref": "#/components/schemas/AIToolCallFunction"
+          },
+          "id": {
+            "description": "本次工具调用 ID",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "type": {
+            "const": "function",
+            "default": "function",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "function"
+        ],
+        "title": "AIToolCall",
+        "type": "object"
+      },
+      "AIToolCallFunction": {
+        "description": "模型生成的工具调用 function 对象。",
+        "properties": {
+          "arguments": {
+            "default": "",
+            "description": "JSON 编码的工具参数",
+            "maxLength": 32000,
+            "title": "Arguments",
+            "type": "string"
+          },
+          "name": {
+            "description": "要调用的工具名",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "AIToolCallFunction",
+        "type": "object"
+      },
+      "AIToolFunction": {
+        "description": "OpenAI-compatible 工具定义中的 function 对象。",
+        "properties": {
+          "description": {
+            "default": "",
+            "description": "工具用途",
+            "maxLength": 1024,
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "description": "工具名",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "parameters": {
+            "additionalProperties": true,
+            "description": "JSON Schema 参数定义",
+            "title": "Parameters",
+            "type": "object"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "AIToolFunction",
         "type": "object"
       },
       "AIUsageOut": {
@@ -933,6 +1194,22 @@
               }
             ],
             "title": "Temperature"
+          },
+          "tools": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AITool"
+                },
+                "maxItems": 64,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bot 本次运行可调用的工具",
+            "title": "Tools"
           },
           "trigger_message_id": {
             "anyOf": [
@@ -1645,6 +1922,49 @@
           "cached"
         ],
         "title": "FileUploadOut",
+        "type": "object"
+      },
+      "GroupSummaryOut": {
+        "description": "群聊消息总结结果。",
+        "properties": {
+          "action_items": {
+            "description": "行动项",
+            "items": {
+              "type": "string"
+            },
+            "title": "Action Items",
+            "type": "array"
+          },
+          "key_points": {
+            "description": "关键要点",
+            "items": {
+              "type": "string"
+            },
+            "title": "Key Points",
+            "type": "array"
+          },
+          "summary": {
+            "description": "一段式总结",
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "summary"
+        ],
+        "title": "GroupSummaryOut",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -2401,6 +2721,79 @@
         "title": "SyncStateOut",
         "type": "object"
       },
+      "TodoExtractionOut": {
+        "description": "待办事项提取结果。",
+        "properties": {
+          "todos": {
+            "items": {
+              "$ref": "#/components/schemas/TodoItem"
+            },
+            "title": "Todos",
+            "type": "array"
+          }
+        },
+        "title": "TodoExtractionOut",
+        "type": "object"
+      },
+      "TodoItem": {
+        "description": "单个待办事项。",
+        "properties": {
+          "assignee": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "负责人",
+            "title": "Assignee"
+          },
+          "content": {
+            "description": "待办内容",
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          },
+          "due": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "截止时间（自然语言）",
+            "title": "Due"
+          },
+          "priority": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priority"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "title": "TodoItem",
+        "type": "object"
+      },
       "TokenPair": {
         "properties": {
           "access_token": {
@@ -2978,6 +3371,140 @@
         ]
       }
     },
+    "/api/v1/ai/features/summary": {
+      "post": {
+        "operationId": "summarize_conversation_api_v1_ai_features_summary_post",
+        "parameters": [
+          {
+            "description": "本次请求使用的 AI API Key；不会写入日志",
+            "in": "header",
+            "name": "X-AI-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "本次请求使用的 AI API Key；不会写入日志",
+              "title": "X-Ai-Api-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AIFeatureRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupSummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "群聊消息总结（模型生成结构化 JSON）",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/ai/features/todos": {
+      "post": {
+        "operationId": "extract_todos_api_v1_ai_features_todos_post",
+        "parameters": [
+          {
+            "description": "本次请求使用的 AI API Key；不会写入日志",
+            "in": "header",
+            "name": "X-AI-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "本次请求使用的 AI API Key；不会写入日志",
+              "title": "X-Ai-Api-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AIFeatureRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TodoExtractionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "群聊消息待办事项提取（模型生成结构化 JSON）",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
     "/api/v1/ai/runs/{run_id}": {
       "get": {
         "operationId": "get_ai_run_api_v1_ai_runs__run_id__get",
@@ -3202,6 +3729,36 @@
           }
         ],
         "summary": "重试失败 AI Run",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/ai/tools": {
+      "get": {
+        "operationId": "list_ai_tools_api_v1_ai_tools_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AITool"
+                  },
+                  "title": "Response List Ai Tools Api V1 Ai Tools Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "列出可用的 AI 工具",
         "tags": [
           "ai"
         ]
