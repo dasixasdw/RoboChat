@@ -153,4 +153,74 @@ describe('MessageBubble：文件消息（M3-FILES-CHAT-9）', () => {
     expect(screen.queryByText('下载')).toBeNull();
   });
 });
+describe('MessageBubble 撤回（M1-MSG）', () => {
+  function recentIso(): string {
+    return new Date().toISOString();
+  }
 
+  it('自己 2 分钟内的消息显示撤回按钮', () => {
+    const onRecall = vi.fn();
+    render(
+      <MessageBubble
+        message={msg({ created_at: recentIso() })}
+        isMine
+        onRecall={onRecall}
+      />,
+    );
+    expect(screen.getByRole('button', { name: '撤回' })).toBeTruthy();
+  });
+
+  it('点击撤回调用 onRecall 并传入消息', () => {
+    const onRecall = vi.fn();
+    const message = msg({ created_at: recentIso() });
+    render(<MessageBubble message={message} isMine onRecall={onRecall} />);
+    fireEvent.click(screen.getByRole('button', { name: '撤回' }));
+    expect(onRecall).toHaveBeenCalledWith(message);
+  });
+
+  it('超过时限不显示撤回按钮（服务端 120s 限制）', () => {
+    const onRecall = vi.fn();
+    render(
+      <MessageBubble
+        message={msg({ created_at: '2026-12-01T10:00:00.000Z' })}
+        isMine
+        onRecall={onRecall}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: '撤回' })).toBeNull();
+  });
+
+  it('对方的、已撤回的、发送中的消息都不显示撤回', () => {
+    const onRecall = vi.fn();
+    const { rerender } = render(
+      <MessageBubble message={msg({ created_at: recentIso() })} isMine={false} onRecall={onRecall} />,
+    );
+    expect(screen.queryByRole('button', { name: '撤回' })).toBeNull();
+
+    rerender(
+      <MessageBubble
+        message={msg({ created_at: recentIso(), status: 'recalled', content: '[消息已撤回]' })}
+        isMine
+        onRecall={onRecall}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: '撤回' })).toBeNull();
+
+    rerender(
+      <MessageBubble message={msg({ created_at: recentIso(), send_state: 'sending' })} isMine onRecall={onRecall} />,
+    );
+    expect(screen.queryByRole('button', { name: '撤回' })).toBeNull();
+  });
+});
+
+describe('MessageBubble 已读回执', () => {
+  it('对方已读时显示「已读」', () => {
+    render(<MessageBubble message={msg({})} isMine readByPeer />);
+    expect(screen.getByText('已读')).toBeTruthy();
+  });
+
+  it('未读时不显示「已读」', () => {
+    render(<MessageBubble message={msg({})} isMine readByPeer={false} />);
+    expect(screen.queryByText('已读')).toBeNull();
+  });
+});

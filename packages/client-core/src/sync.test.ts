@@ -191,4 +191,42 @@ describe('SyncEngine', () => {
     expect(result.baselined).toBe(true);
     expect(engine.currentCursor).toBe('cursor-current');
   });
+  it('applies a recall update to the stored message without changing the cursor', async () => {
+    const engine = new SyncEngine();
+    await engine.applyMessage({ ...message(1), content: { v: 1, alg: 'x', body: {}, keys: {} } });
+
+    const applied = await engine.applyRecall({
+      message_id: 'message-1',
+      conversation_id: 'conversation-1',
+      seq: 1,
+      status: 'recalled',
+    });
+
+    expect(applied).toBe(true);
+    const snapshot = engine.snapshot();
+    const stored = snapshot.conversations[0]?.messages.find((item) => item.seq === 1);
+    expect(stored?.status).toBe('recalled');
+    expect(stored?.content).toEqual({});
+    expect(snapshot.conversations[0]?.conversation.last_seq).toBe(1);
+  });
+
+  it('ignores recall for unknown conversation or message', async () => {
+    const engine = new SyncEngine();
+    await engine.applyMessage(message(1));
+
+    expect(
+      await engine.applyRecall({
+        message_id: 'message-1',
+        conversation_id: 'missing',
+        seq: 1,
+      }),
+    ).toBe(false);
+    expect(
+      await engine.applyRecall({
+        message_id: 'message-99',
+        conversation_id: 'conversation-1',
+        seq: 99,
+      }),
+    ).toBe(false);
+  });
 });

@@ -330,6 +330,24 @@ class MessageUpdatedServerEvent(WSEnvelope):
     data: MessageUpdatedData
 
 
+class MessageRecalledData(BaseModel):
+    """撤回通知（M1-MSG：撤回即时可见）。
+
+    只带定位信息与最终状态，**不带正文**：撤回后正文已清空，客户端只需把本地
+    对应消息改成 `status=recalled` 并停止展示内容即可，避免为了状态变更重传密文。
+    """
+
+    message_id: uuid.UUID
+    conversation_id: uuid.UUID
+    seq: int = Field(ge=1)
+    status: Literal["recalled"] = "recalled"
+
+
+class MessageRecalledServerEvent(WSEnvelope):
+    type: Literal["message.recalled"] = "message.recalled"
+    data: MessageRecalledData
+
+
 class MessageDeltaServerEvent(WSEnvelope):
     type: Literal["message.delta"] = "message.delta"
     data: MessageDeltaData
@@ -428,6 +446,7 @@ ServerEventV1 = Annotated[
     | MessageAckServerEvent
     | MessageCreatedServerEvent
     | MessageUpdatedServerEvent
+    | MessageRecalledServerEvent
     | MessageDeltaServerEvent
     | MessageCompletedServerEvent
     | MessageFailedServerEvent
@@ -460,6 +479,7 @@ AnyEventV1 = Annotated[
     | MessageAckServerEvent
     | MessageCreatedServerEvent
     | MessageUpdatedServerEvent
+    | MessageRecalledServerEvent
     | MessageDeltaServerEvent
     | MessageCompletedServerEvent
     | MessageFailedServerEvent
@@ -507,6 +527,7 @@ SERVER_EVENT_MODELS: tuple[type[BaseModel], ...] = (
     MessageAckServerEvent,
     MessageCreatedServerEvent,
     MessageUpdatedServerEvent,
+    MessageRecalledServerEvent,
     MessageDeltaServerEvent,
     MessageCompletedServerEvent,
     MessageFailedServerEvent,
@@ -565,6 +586,8 @@ __all__ = [
     "MessageObject",
     "MessageReadClientEvent",
     "MessageReadData",
+    "MessageRecalledData",
+    "MessageRecalledServerEvent",
     "MessageSendClientEvent",
     "MessageSendData",
     "MessageUpdatedData",
