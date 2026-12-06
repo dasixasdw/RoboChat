@@ -66,8 +66,8 @@ export function SettingsPage() {
           </Link>
         </header>
 
-        <div className="grid gap-4 lg:grid-cols-2">
-          <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 shadow-xl backdrop-blur">
+        <div className="grid gap-4 lg:grid-cols-3">
+          <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 shadow-xl backdrop-blur lg:col-span-2">
             <h2 className="mb-1 text-sm font-semibold text-slate-100">加密与安全</h2>
             <p className="mb-4 text-xs text-slate-500">消息端到端加密模式与发送算法</p>
 
@@ -114,28 +114,7 @@ export function SettingsPage() {
             </section>
           </div>
 
-          <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 shadow-xl backdrop-blur lg:col-span-2">
-            <h2 className="mb-1 text-sm font-semibold text-slate-100">账号与外观</h2>
-            <p className="mb-4 text-xs text-slate-500">个人资料、主题与 Bot 管理入口</p>
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-              <Link to="/profile" className="rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2 text-xs text-slate-200 transition hover:border-indigo-500/50">
-                个人资料
-              </Link>
-              <Link to="/theme" className="rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2 text-xs text-slate-200 transition hover:border-indigo-500/50">
-                外观主题
-              </Link>
-              <Link to="/bots" className="rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2 text-xs text-slate-200 transition hover:border-indigo-500/50">
-                Bot 管理
-              </Link>
-              {user?.is_superuser ? (
-                <Link to="/admin" className="rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-3 py-2 text-xs text-indigo-200 transition hover:border-indigo-400">
-                  root 管理中心
-                </Link>
-              ) : null}
-            </div>
-          </section>
-
-          <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 shadow-xl backdrop-blur lg:col-span-2">
+          <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 shadow-xl backdrop-blur lg:col-span-3">
             <h2 className="mb-1 text-sm font-semibold text-slate-100">网络与传输</h2>
             <p className="mb-4 text-xs text-slate-500">构建期配置；平台：{getPlatform().kind}</p>
             <dl className="grid gap-3 sm:grid-cols-3">
