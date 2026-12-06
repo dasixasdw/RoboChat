@@ -18,9 +18,15 @@ import structlog
 from sqlalchemy.exc import IntegrityError
 
 from app.core.config import Settings, get_settings
-from app.core.db import session_scope
+from app.core.db import get_sessionmaker
 from app.core.events import DomainEvent, get_event_bus
-from app.modules.ai import AIRunRepository, AIRunService, BotRunCreateRequest, BotSpec
+from app.modules.ai import (
+    AIRunRepository,
+    AIRunService,
+    AISecretBox,
+    BotRunCreateRequest,
+    BotSpec,
+)
 from app.modules.bots.repository import BotRepository
 from app.modules.conversations import ConversationRepository, ConversationService
 from app.modules.messages import EVENT_MESSAGE_CREATED, Mention, MessageCreatedPayload
@@ -71,14 +77,18 @@ async def _on_message_created(event: DomainEvent) -> None:
         return  # Bot 自身消息不触发
 
     settings = _settings or get_settings()
-    async with session_scope() as session:
+    # `start_bot` 内部自行 commit，这里用无 begin() 的普通会话，避免多个 Bot
+    # 连续 commit 时与 `session.begin()` 的事务上下文冲突（Closed transaction）。
+    async with get_sessionmaker()() as session:
         repo = BotRepository(session)
         ai_repo = AIRunRepository(session)
         conversation_service = ConversationService(session)
         conversation_repo = ConversationRepository(session)
 
         bot_ids = await conversation_service.get_bot_member_ids(payload.conversation_id)
-        bots_to_run: list[tuple[uuid.UUID, str, str | None, str | None, str | None]] = []
+        bots_to_run: list[
+            tuple[uuid.UUID, str, str | None, str | None, str | None, list[str], str | None]
+        ] = []
         for bot_id in bot_ids:
             member = await conversation_repo.get_member(payload.conversation_id, "bot", bot_id)
             if member is None or member.left_at is not None:
@@ -96,10 +106,25 @@ async def _on_message_created(event: DomainEvent) -> None:
             bot = await repo.get_active_bot(bot_id)
             if bot is None or not bot.enabled:
                 continue
-            bots_to_run.append((bot.id, bot.name, bot.provider, bot.model, bot.system_prompt))
+            bots_to_run.append(
+                (
+                    bot.id,
+                    bot.name,
+                    bot.provider,
+                    bot.model,
+                    bot.system_prompt,
+                    list(bot.tools or []),
+                    bot.api_key_ciphertext,
+                )
+            )
 
-        for bot_id, name, provider, model, system_prompt in bots_to_run:
+        secrets = AISecretBox(settings)
+        for bot_id, name, provider, model, system_prompt, tools, api_key_ciphertext in bots_to_run:
             try:
+                # Bot 自身 provider 凭证优先，未配置则回退到全局 AI_PROVIDER_API_KEY。
+                # 密文无法解密时抛错（不静默回退），由下方 except 记录并跳过该 Bot。
+                api_key = secrets.decrypt_text(api_key_ciphertext) if api_key_ciphertext else None
+                api_key = api_key or settings.ai_provider_api_key
                 await AIRunService(session, settings).start_bot(
                     bot=BotSpec(
                         bot_id=bot_id,
@@ -107,9 +132,8 @@ async def _on_message_created(event: DomainEvent) -> None:
                         provider=provider,
                         model=model,
                         system_prompt=system_prompt,
-                        # Bot 自身 provider 凭证来自服务端配置（与 Bot E2EE 私钥分离）；
-                        # 未配置时由统一 Worker 以安全失败结束运行。
-                        api_key=settings.ai_provider_api_key,
+                        api_key=api_key,
+                        tools=tools,
                     ),
                     conversation_id=payload.conversation_id,
                     payload=BotRunCreateRequest(

@@ -855,6 +855,20 @@
       "BotCreateRequest": {
         "description": "创建 Bot（当前用户为 owner，创建时服务端生成 ML-KEM 密钥）。",
         "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "format": "password",
+                "maxLength": 512,
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
           "avatar_url": {
             "anyOf": [
               {
@@ -935,6 +949,23 @@
               }
             ],
             "title": "System Prompt"
+          },
+          "tools": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tools"
           }
         },
         "required": [
@@ -1049,6 +1080,13 @@
               }
             ],
             "title": "System Prompt"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tools",
+            "type": "array"
           },
           "updated_at": {
             "format": "date-time",
@@ -1199,7 +1237,7 @@
             "anyOf": [
               {
                 "items": {
-                  "$ref": "#/components/schemas/AITool"
+                  "type": "string"
                 },
                 "maxItems": 64,
                 "type": "array"
@@ -1208,7 +1246,7 @@
                 "type": "null"
               }
             ],
-            "description": "Bot 本次运行可调用的工具",
+            "description": "Bot 本次运行可调用的工具名列表",
             "title": "Tools"
           },
           "trigger_message_id": {
@@ -1232,8 +1270,22 @@
         "type": "object"
       },
       "BotUpdateRequest": {
-        "description": "更新 Bot 配置（全部可选；不涉及密钥）。",
+        "description": "更新 Bot 配置（全部可选；api_key/tools 单独处理，不落明文）。",
         "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "format": "password",
+                "maxLength": 512,
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
           "avatar_url": {
             "anyOf": [
               {
@@ -1329,6 +1381,23 @@
               }
             ],
             "title": "System Prompt"
+          },
+          "tools": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tools"
           }
         },
         "title": "BotUpdateRequest",

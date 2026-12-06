@@ -1155,6 +1155,8 @@ export interface components {
          * @description 创建 Bot（当前用户为 owner，创建时服务端生成 ML-KEM 密钥）。
          */
         BotCreateRequest: {
+            /** Api Key */
+            api_key?: string | null;
             /** Avatar Url */
             avatar_url?: string | null;
             /** Description */
@@ -1189,6 +1191,8 @@ export interface components {
             provider?: string | null;
             /** System Prompt */
             system_prompt?: string | null;
+            /** Tools */
+            tools?: string[] | null;
         };
         /** BotListOut */
         BotListOut: {
@@ -1235,6 +1239,8 @@ export interface components {
             provider?: string | null;
             /** System Prompt */
             system_prompt?: string | null;
+            /** Tools */
+            tools?: string[];
             /**
              * Updated At
              * Format: date-time
@@ -1307,17 +1313,19 @@ export interface components {
             temperature?: number | null;
             /**
              * Tools
-             * @description Bot 本次运行可调用的工具
+             * @description Bot 本次运行可调用的工具名列表
              */
-            tools?: components["schemas"]["AITool"][] | null;
+            tools?: string[] | null;
             /** Trigger Message Id */
             trigger_message_id?: string | null;
         };
         /**
          * BotUpdateRequest
-         * @description 更新 Bot 配置（全部可选；不涉及密钥）。
+         * @description 更新 Bot 配置（全部可选；api_key/tools 单独处理，不落明文）。
          */
         BotUpdateRequest: {
+            /** Api Key */
+            api_key?: string | null;
             /** Avatar Url */
             avatar_url?: string | null;
             /** Description */
@@ -1336,6 +1344,8 @@ export interface components {
             provider?: string | null;
             /** System Prompt */
             system_prompt?: string | null;
+            /** Tools */
+            tools?: string[] | null;
         };
         /**
          * BotUsageOut

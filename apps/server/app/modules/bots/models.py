@@ -49,6 +49,12 @@ class Bot(Base):
     params: Mapped[dict[str, object]] = mapped_column(
         JSONType, nullable=False, default=dict, server_default="{}"
     )
+    #: 允许调用的工具名列表（allowlist；存工具名，由 Worker 解析为注册表）
+    tools: Mapped[list[str]] = mapped_column(
+        JSONType, nullable=False, default=list, server_default="[]"
+    )
+    #: Bot 自身 provider API Key 的 AES-256-GCM 密文（None 表示用全局 key）
+    api_key_ciphertext: Mapped[str | None] = mapped_column(Text, nullable=True)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(
         UTCDateTime(), nullable=False, server_default=func.now()

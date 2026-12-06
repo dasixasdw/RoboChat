@@ -36,9 +36,20 @@ from app.modules.ai.events import (
 from app.modules.ai.principal import AI_PRINCIPAL_ID
 from app.modules.ai.provider import ProviderRegistry
 from app.modules.ai.repository import AIRunRepository
-from app.modules.ai.schemas import AIChatRequest, AIRunCreateRequest, AITool, AIUsageOut
+from app.modules.ai.schemas import (
+    AIChatRequest,
+    AIMessage,
+    AIRunCreateRequest,
+    AIRunMessage,
+    AIUsageOut,
+)
 from app.modules.ai.secrets import AISecretBox
-from app.modules.ai.tools import ToolCallRunner, get_default_tool_registry
+from app.modules.ai.tools import (
+    ToolCallRunner,
+    ToolContext,
+    ToolRegistry,
+    get_default_tool_registry,
+)
 from app.modules.conversations import ConversationService
 from app.modules.messages import MessageService
 from app.modules.usage import UsageService
@@ -105,6 +116,33 @@ class _StreamResult:
     usage: AIUsageOut | None
 
 
+class _BotConversationReader:
+    """给工具的、只读当前会话且经 Bot 解密校验的消息读取句柄。
+
+    会话 ID 与 Bot ID 在构造时被固定，工具无法通过参数改写；读取走
+    :meth:`AIRunWorker._decrypt_bot_messages`，复用 ``list_recent_for_bot`` +
+    Bot 加密适配器的权限/解密边界，不暴露数据库 Session 或事件总线。
+    """
+
+    def __init__(self, worker: AIRunWorker, conversation_id: uuid.UUID, bot_id: uuid.UUID) -> None:
+        self._worker = worker
+        self._conversation_id = conversation_id
+        self._bot_id = bot_id
+
+    async def recent_messages(self, *, limit: int = 20) -> list[AIMessage]:
+        count = max(1, min(limit, self._worker._settings.ai_context_max_messages))
+        messages = await self._worker._decrypt_bot_messages(
+            conversation_id=self._conversation_id, bot_id=self._bot_id, limit=count
+        )
+        return [
+            AIMessage(
+                role="assistant" if message.role == "bot" else message.role,
+                content=message.content,
+            )
+            for message in messages
+        ]
+
+
 class AIRunWorker:
     def __init__(
         self,
@@ -114,6 +152,7 @@ class AIRunWorker:
         providers: ProviderRegistry | None = None,
         session_factory: Any | None = None,
         event_relay: AIEventRelay | None = None,
+        tools: ToolRegistry | None = None,
     ) -> None:
         self._settings = settings
         self._queue = queue
@@ -121,6 +160,7 @@ class AIRunWorker:
         self._session_factory = session_factory or get_sessionmaker()
         self._event_relay = event_relay
         self._secrets = AISecretBox(settings)
+        self._tools = tools or get_default_tool_registry()
         self._loop_task: asyncio.Task[None] | None = None
         self._stopping = asyncio.Event()
         self._register_handler()
@@ -291,11 +331,12 @@ class AIRunWorker:
             temperature=stored.get("temperature"),
             stream=True,
         )
-        tools = [AITool.model_validate(item) for item in stored.get("tools") or []]
-        request.tools = tools or None
-        if tools:
+        tool_names = [str(name) for name in stored.get("tools") or []]
+        registry = self._registry_for_tools(tool_names)
+        if registry.all_tools():
+            request.tools = registry.specs()
             request.stream = False
-            return await self._tool_run(state, request, api_key)
+            return await self._tool_run(state, request, api_key, registry)
 
         started = time.perf_counter()
         partial_parts: list[str] = []
@@ -401,13 +442,18 @@ class AIRunWorker:
         )
 
     async def _tool_run(
-        self, state: _RunState, request: AIChatRequest, api_key: str | None
+        self,
+        state: _RunState,
+        request: AIChatRequest,
+        api_key: str | None,
+        registry: ToolRegistry,
     ) -> _StreamResult:
         """带工具的运行不流式：执行工具循环后返回最终文本。"""
         started = time.perf_counter()
-        runner = ToolCallRunner(get_default_tool_registry(), self._settings)
+        runner = ToolCallRunner(registry, self._settings)
         provider = self._providers.build(state.provider)
-        out = await runner.run(request, api_key, provider)
+        context = self._build_tool_context(state)
+        out = await runner.run(request, api_key, provider, context)
         elapsed_ms = int((time.perf_counter() - started) * 1000)
         return _StreamResult(
             content=out.content,
@@ -416,6 +462,41 @@ class AIRunWorker:
             first_token_ms=elapsed_ms,
             elapsed_ms=elapsed_ms,
             usage=out.usage,
+        )
+
+    def _registry_for_tools(self, names: list[str]) -> ToolRegistry:
+        """按 Bot 配置的工具名构建注册表：只包含「已授权（配置）且已注册」的工具。
+
+        未注册的工具名会被跳过并告警——模型永远不会拿到它们的定义，也就无法调用，
+        从而保证不允许执行任何未经注册或未获授权的工具。
+        """
+        allowed = {name.strip() for name in names if name.strip()}
+        if not allowed:
+            return ToolRegistry()
+        tools = [tool for tool in self._tools.all_tools() if tool.name in allowed]
+        missing = allowed - {tool.name for tool in tools}
+        if missing:
+            logger.warning("ai_tool_not_registered", missing=sorted(missing))
+        return ToolRegistry(tools)
+
+    def _build_tool_context(self, state: _RunState) -> ToolContext:
+        """组装带权限约束的工具上下文。
+
+        会话读取能力只对 Bot 运行开放，且被 :class:`_BotConversationReader`
+        固定在当前 run 的 conversation_id / bot_id 上——工具无法读取其它会话。
+        """
+        conversation = (
+            _BotConversationReader(self, state.conversation_id, state.bot_id)
+            if state.bot_id is not None
+            else None
+        )
+        return ToolContext(
+            conversation_id=state.conversation_id,
+            run_id=state.id,
+            actor_type=state.actor_type,
+            user_id=state.user_id,
+            bot_id=state.bot_id,
+            conversation=conversation,
         )
 
     async def _schedule_retry(
@@ -597,26 +678,8 @@ class AIRunWorker:
                 status_code=409,
             )
         limit = int(stored.get("context_limit") or self._settings.ai_context_max_messages)
-        async with self._session_factory() as session:
-            recent = await MessageService(session, self._settings).list_recent_for_bot(
-                conversation_id=state.conversation_id, limit=limit
-            )
-        items = [
-            BotContextItem(
-                message_id=message.id,
-                sender_type=message.sender_type,
-                sender_id=message.sender_id,
-                kind=message.kind,
-                envelope=message.content,
-                created_at=message.created_at,
-            )
-            for message in recent
-            if message.id is not None
-        ]
-        messages = await get_bot_crypto().decrypt_context(
-            bot_id=state.bot_id,
-            conversation_id=state.conversation_id,
-            items=items,
+        messages = await self._decrypt_bot_messages(
+            conversation_id=state.conversation_id, bot_id=state.bot_id, limit=limit
         )
         if not messages:
             raise AppError(
@@ -641,6 +704,37 @@ class AIRunWorker:
                 run.context_chars = context_chars
                 await session.commit()
         return [message.model_dump(mode="json") for message in request.messages]
+
+    async def _decrypt_bot_messages(
+        self, *, conversation_id: uuid.UUID, bot_id: uuid.UUID, limit: int
+    ) -> list[AIRunMessage]:
+        """拉取并解密 Bot 可读的最近消息（只服务 Bot 上下文与工具读取）。
+
+        复用 ``list_recent_for_bot`` + Bot 加密适配器：会话与 Bot 都由调用方
+        固定，工具无法指定其它会话；解密能力受 Bot 成员资格与信封接收者约束。
+        """
+        async with self._session_factory() as session:
+            recent = await MessageService(session, self._settings).list_recent_for_bot(
+                conversation_id=conversation_id, limit=limit
+            )
+        items = [
+            BotContextItem(
+                message_id=message.id,
+                sender_type=message.sender_type,
+                sender_id=message.sender_id,
+                kind=message.kind,
+                envelope=message.content,
+                created_at=message.created_at,
+            )
+            for message in recent
+            if message.id is not None
+        ]
+        messages = await get_bot_crypto().decrypt_context(
+            bot_id=bot_id,
+            conversation_id=conversation_id,
+            items=items,
+        )
+        return messages or []
 
     async def _try_auto_finalize(self, state: _RunState, result: _StreamResult) -> bool:
         """Bot 运行：拿到加密信封后服务端定稿。

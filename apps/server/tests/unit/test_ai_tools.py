@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
+import uuid
 from collections.abc import AsyncIterator
+from typing import Any
 
 import pytest
 
@@ -12,6 +15,7 @@ from app.modules.ai.provider import ChatProvider, ProviderChunk
 from app.modules.ai.schemas import (
     AIChatOut,
     AIChatRequest,
+    AIMessage,
     AITool,
     AIToolCall,
     AIToolCallFunction,
@@ -19,7 +23,12 @@ from app.modules.ai.schemas import (
     AIUsageOut,
 )
 from app.modules.ai.service import AIChatService
-from app.modules.ai.tools import ToolCallRunner, build_default_tool_registry
+from app.modules.ai.tools import (
+    ToolCallRunner,
+    ToolContext,
+    ToolRegistry,
+    build_default_tool_registry,
+)
 
 
 def _settings(*, max_rounds: int = 3) -> Settings:
@@ -92,11 +101,13 @@ def test_default_registry_exposes_builtin_tools() -> None:
         "get_current_time",
         "calculator",
         "echo",
+        "get_conversation_history",
     }
     assert {spec.function.name for spec in registry.specs()} == {
         "get_current_time",
         "calculator",
         "echo",
+        "get_conversation_history",
     }
 
 
@@ -283,3 +294,164 @@ async def test_runner_stops_at_max_rounds() -> None:
         )
 
     assert exc.value.code == ErrorCode.TOOL_LOOP_LIMIT
+
+
+_RECORD_PARAMETERS = {"type": "object", "properties": {}, "additionalProperties": False}
+
+
+class _RecordingTool:
+    """记录每次执行收到的 ToolContext，验证上下文注入。"""
+
+    name = "record_context"
+    description = "记录收到的 ToolContext"
+    parameters = _RECORD_PARAMETERS
+
+    def __init__(self) -> None:
+        self.contexts: list[ToolContext | None] = []
+
+    async def execute(
+        self, arguments: dict[str, Any], context: ToolContext | None
+    ) -> dict[str, bool]:
+        self.contexts.append(context)
+        return {"ok": True}
+
+
+def _recording_tool_spec() -> AITool:
+    return AITool(
+        function=AIToolFunction(
+            name=_RecordingTool.name,
+            description=_RecordingTool.description,
+            parameters=_RecordingTool.parameters,
+        )
+    )
+
+
+async def test_runner_injects_context_into_tool() -> None:
+    recorder = _RecordingTool()
+    provider = _FakeProvider(
+        [
+            AIChatOut(model="demo", content="", tool_calls=[_tool_call("record_context", "{}")]),
+            AIChatOut(model="demo", content="done"),
+        ]
+    )
+    runner = ToolCallRunner(ToolRegistry([recorder]), _settings())
+    context = ToolContext(
+        conversation_id=uuid.uuid4(),
+        run_id=uuid.uuid4(),
+        actor_type="bot",
+        user_id=uuid.uuid4(),
+        bot_id=uuid.uuid4(),
+    )
+
+    out = await runner.run(
+        AIChatRequest(
+            messages=[{"role": "user", "content": "hi"}],
+            tools=[_recording_tool_spec()],
+        ),
+        "sk-test",
+        provider,
+        context,
+    )
+
+    assert out.content == "done"
+    assert recorder.contexts == [context]
+
+
+async def test_runner_passes_none_context_by_default() -> None:
+    """未提供上下文时（直连接口），工具收到 None，保持原有调用方式兼容。"""
+    recorder = _RecordingTool()
+    provider = _FakeProvider(
+        [
+            AIChatOut(model="demo", content="", tool_calls=[_tool_call("record_context", "{}")]),
+            AIChatOut(model="demo", content="done"),
+        ]
+    )
+    runner = ToolCallRunner(ToolRegistry([recorder]), _settings())
+
+    await runner.run(
+        AIChatRequest(
+            messages=[{"role": "user", "content": "hi"}],
+            tools=[_recording_tool_spec()],
+        ),
+        "sk-test",
+        provider,
+    )
+
+    assert recorder.contexts == [None]
+
+
+async def test_builtin_tools_accept_context_and_none() -> None:
+    """内置工具同时兼容传入上下文与不传上下文两种调用方式。"""
+    registry = build_default_tool_registry()
+    context = ToolContext(
+        conversation_id=uuid.uuid4(),
+        run_id=uuid.uuid4(),
+        actor_type="bot",
+    )
+
+    with_context = await registry.execute("echo", {"text": "hi"}, context)
+    without_context = await registry.execute("echo", {"text": "x"})
+
+    assert '"text": "hi"' in with_context.content
+    assert '"text": "x"' in without_context.content
+
+
+class _FakeReader:
+    """记录 recent_messages 的 limit 调用，并按 limit 截断返回。"""
+
+    def __init__(self, messages: list[AIMessage]) -> None:
+        self.messages = messages
+        self.calls: list[int] = []
+
+    async def recent_messages(self, *, limit: int = 20) -> list[AIMessage]:
+        self.calls.append(limit)
+        return self.messages[:limit]
+
+
+def _history_context(reader: _FakeReader) -> ToolContext:
+    return ToolContext(
+        conversation_id=uuid.uuid4(),
+        run_id=uuid.uuid4(),
+        actor_type="bot",
+        bot_id=uuid.uuid4(),
+        conversation=reader,
+    )
+
+
+async def test_get_conversation_history_returns_reader_messages() -> None:
+    reader = _FakeReader(
+        [AIMessage(role="user", content="第一条"), AIMessage(role="assistant", content="第二条")]
+    )
+    context = _history_context(reader)
+    registry = build_default_tool_registry()
+
+    result = await registry.execute("get_conversation_history", {}, context)
+
+    payload = json.loads(result.content)
+    assert payload["conversation_id"] == str(context.conversation_id)
+    assert [message["content"] for message in payload["messages"]] == ["第一条", "第二条"]
+    assert [message["role"] for message in payload["messages"]] == ["user", "assistant"]
+    assert reader.calls == [20]
+
+
+async def test_get_conversation_history_clamps_limit() -> None:
+    reader = _FakeReader([AIMessage(role="user", content="x")])
+    registry = build_default_tool_registry()
+
+    await registry.execute("get_conversation_history", {"limit": 1000}, _history_context(reader))
+    await registry.execute("get_conversation_history", {"limit": 1}, _history_context(reader))
+
+    assert reader.calls == [100, 1]
+
+
+async def test_get_conversation_history_requires_conversation() -> None:
+    registry = build_default_tool_registry()
+
+    with pytest.raises(AppError) as exc:
+        await registry.execute("get_conversation_history", {}, None)
+    assert exc.value.code == ErrorCode.BOT_CONTEXT_UNAVAILABLE
+
+    no_reader = ToolContext(conversation_id=uuid.uuid4(), run_id=uuid.uuid4(), actor_type="user")
+    with pytest.raises(AppError) as exc2:
+        await registry.execute("get_conversation_history", {}, no_reader)
+    assert exc2.value.code == ErrorCode.BOT_CONTEXT_UNAVAILABLE

@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import tempfile
 import uuid
 from collections.abc import AsyncIterator
@@ -42,11 +43,10 @@ from app.modules.ai.schemas import (
     AIChatOut,
     AIChatRequest,
     AIRunMessage,
-    AITool,
     AIToolCall,
     AIToolCallFunction,
-    AIToolFunction,
 )
+from app.modules.ai.tools import ToolContext, ToolRegistry
 from app.modules.ai.worker import AIRunWorker
 from app.modules.conversations.models import ConversationMember
 
@@ -235,7 +235,7 @@ async def _create_bot_run(
     messages: list[dict[str, Any]] | None = None,
     model: str = "bot-model",
     bind: bool = True,
-    tools: list[dict[str, Any]] | None = None,
+    tools: list[str] | None = None,
 ) -> Any:
     if bind:
         await _bind_bot(conversation_id, bot_id)
@@ -658,19 +658,7 @@ async def test_bot_run_with_tools_executes_tool_loop(app: Any, client: AsyncClie
             AIChatOut(model="bot-model", content="已调用工具"),
         ]
     )
-    tools = [
-        AITool(
-            function=AIToolFunction(
-                name="echo",
-                description="echo",
-                parameters={
-                    "type": "object",
-                    "properties": {"text": {"type": "string"}},
-                    "required": ["text"],
-                },
-            )
-        ).model_dump(mode="json")
-    ]
+    tools = ["echo"]
 
     response = await _create_bot_run(
         client,
@@ -692,6 +680,199 @@ async def test_bot_run_with_tools_executes_tool_loop(app: Any, client: AsyncClie
 
     run = await _run_status(client, bob, run_id)
     assert run["status"] == "completed"
+
+
+_PROBE_PARAMETERS = {"type": "object", "properties": {}, "additionalProperties": False}
+
+
+class _ContextProbeTool:
+    """记录 Worker 注入的 ToolContext，并读取会话上下文以便断言权限边界。"""
+
+    name = "probe_context"
+    description = "probe"
+    parameters = _PROBE_PARAMETERS
+
+    def __init__(self) -> None:
+        self.context: ToolContext | None = None
+        self.read: list[Any] | None = None
+
+    async def execute(
+        self, arguments: dict[str, Any], context: ToolContext | None
+    ) -> dict[str, bool]:
+        self.context = context
+        if context is not None and context.conversation is not None:
+            self.read = await context.conversation.recent_messages(limit=5)
+        return {"ok": True}
+
+
+@pytest.mark.integration
+async def test_bot_tool_run_injects_scoped_context(app: Any, client: AsyncClient) -> None:
+    """工具收到的上下文应固定到当前 run 的会话与 Bot，且只能读该会话消息。"""
+    alice = await _register(client, "alice")
+    bob = await _register(client, "bob")
+    carol = await _register(client, "carol")
+    conversation_id = await _direct(client, alice, bob)
+    other_conversation_id = await _direct(client, alice, carol)
+    bot_id = uuid.uuid4()
+    recipients = [alice["user"]["id"], bob["user"]["id"]]
+
+    for cid in (conversation_id, other_conversation_id):
+        sent = await client.post(
+            f"{API}/conversations/{cid}/messages",
+            headers=alice["headers"],
+            json={"client_msg_id": f"m-{uuid.uuid4().hex[:10]}", "content": _envelope(recipients)},
+        )
+        assert sent.status_code == 201, sent.text
+
+    decrypt_calls: list[tuple[uuid.UUID, uuid.UUID, int]] = []
+
+    def decrypt(bot: uuid.UUID, conversation: uuid.UUID, items: Any) -> list[AIRunMessage]:
+        decrypt_calls.append((bot, conversation, len(items)))
+        return [AIRunMessage(role="user", content="工具可见的历史消息")]
+
+    def encrypt(bot: uuid.UUID, _conversation: uuid.UUID, plaintext: str) -> dict[str, Any]:
+        return _envelope(recipients, marker=plaintext)
+
+    set_bot_crypto(CallbackBotCrypto(decrypt=decrypt, encrypt=encrypt))
+
+    probe = _ContextProbeTool()
+    provider = ToolCallingProvider(
+        [
+            AIChatOut(
+                model="bot-model",
+                content="",
+                tool_calls=[
+                    AIToolCall(
+                        id="call_1",
+                        function=AIToolCallFunction(name="probe_context", arguments="{}"),
+                    )
+                ],
+            ),
+            AIChatOut(model="bot-model", content="已读取上下文"),
+        ]
+    )
+    tools = ["probe_context"]
+
+    response = await _create_bot_run(
+        client,
+        conversation_id=conversation_id,
+        bot_id=bot_id,
+        messages=[{"role": "user", "content": "hi"}],
+        tools=tools,
+    )
+    assert response.status_code == 202, response.text
+
+    worker = AIRunWorker(
+        app.state.settings,
+        app.state.task_queue,
+        providers=FakeRegistry(provider),  # type: ignore[arg-type]
+        session_factory=get_sessionmaker(),
+        tools=ToolRegistry([probe]),
+    )
+    claimed = await _claim()
+    await worker.process(claimed)
+
+    assert probe.context is not None
+    assert probe.context.conversation_id == uuid.UUID(conversation_id)
+    assert probe.context.run_id == claimed
+    assert probe.context.bot_id == bot_id
+    assert probe.context.actor_type == "bot"
+    assert probe.read is not None
+    assert [message.content for message in probe.read] == ["工具可见的历史消息"]
+    # 权限边界：解密只发生在 run 所属会话，且只拉到该会话的 1 条消息，另一会话不泄漏。
+    assert decrypt_calls == [(bot_id, uuid.UUID(conversation_id), 1)]
+
+
+@pytest.mark.integration
+async def test_bot_tool_get_conversation_history_reads_scoped_context(
+    app: Any, client: AsyncClient
+) -> None:
+    """`get_conversation_history` 走默认注册表，读到当前会话解密后的历史。"""
+    alice = await _register(client, "alice")
+    bob = await _register(client, "bob")
+    conversation_id = await _direct(client, alice, bob)
+    bot_id = uuid.uuid4()
+    recipients = [alice["user"]["id"], bob["user"]["id"]]
+
+    sent = await client.post(
+        f"{API}/conversations/{conversation_id}/messages",
+        headers=alice["headers"],
+        json={"client_msg_id": f"m-{uuid.uuid4().hex[:10]}", "content": _envelope(recipients)},
+    )
+    assert sent.status_code == 201, sent.text
+
+    decrypt_calls: list[tuple[uuid.UUID, uuid.UUID, int]] = []
+
+    def decrypt(bot: uuid.UUID, conversation: uuid.UUID, items: Any) -> list[AIRunMessage]:
+        decrypt_calls.append((bot, conversation, len(items)))
+        return [
+            AIRunMessage(role="user", content="第一条"),
+            AIRunMessage(role="bot", content="第二条（Bot）"),
+        ]
+
+    def encrypt(bot: uuid.UUID, _conversation: uuid.UUID, plaintext: str) -> dict[str, Any]:
+        return _envelope(recipients, marker=plaintext)
+
+    set_bot_crypto(CallbackBotCrypto(decrypt=decrypt, encrypt=encrypt))
+    provider = ToolCallingProvider(
+        [
+            AIChatOut(
+                model="bot-model",
+                content="",
+                tool_calls=[
+                    AIToolCall(
+                        id="call_1",
+                        function=AIToolCallFunction(
+                            name="get_conversation_history", arguments='{"limit": 5}'
+                        ),
+                    )
+                ],
+            ),
+            AIChatOut(model="bot-model", content="已读取历史"),
+        ]
+    )
+    tools = ["get_conversation_history"]
+
+    response = await _create_bot_run(
+        client,
+        conversation_id=conversation_id,
+        bot_id=bot_id,
+        messages=[{"role": "user", "content": "hi"}],
+        tools=tools,
+    )
+    assert response.status_code == 202, response.text
+
+    async with WSClient(app, bob["tokens"]["access_token"]) as bob_ws:
+        run_id = str(await _claim())
+        await _worker(app, provider).process(uuid.UUID(run_id))
+        completed = await bob_ws.wait_for("message.completed")
+        assert completed["data"]["message"]["sender"]["type"] == "bot"
+
+    # 工具结果回填：role=tool 消息包含解密后的历史，bot→assistant 角色映射
+    tool_message = provider.requests[1].messages[-1]
+    assert tool_message.role == "tool"
+    payload = json.loads(tool_message.content)
+    assert payload["conversation_id"] == conversation_id
+    assert [m["content"] for m in payload["messages"]] == ["第一条", "第二条（Bot）"]
+    assert [m["role"] for m in payload["messages"]] == ["user", "assistant"]
+    # 权限边界：解密只发生在 run 所属会话，且只拉到该会话的 1 条消息
+    assert decrypt_calls == [(bot_id, uuid.UUID(conversation_id), 1)]
+
+
+@pytest.mark.integration
+async def test_worker_registry_only_includes_authorized_tools(app: Any) -> None:
+    """Worker 只按 Bot 配置的工具名构建注册表：未授权或未注册的工具都不暴露。"""
+    worker = _worker(app, FakeProvider(["x"]))
+
+    registry = worker._registry_for_tools(["echo", "unknown_tool"])
+    assert {tool.name for tool in registry.all_tools()} == {"echo"}
+
+    # 已注册但未授权的工具（如 calculator）不会被暴露
+    registry = worker._registry_for_tools(["echo"])
+    assert {tool.name for tool in registry.all_tools()} == {"echo"}
+
+    # 空配置 → 空注册表（退化为普通流式，不调用工具）
+    assert worker._registry_for_tools([]).all_tools() == []
 
 
 async def _noop() -> None:  # pragma: no cover - 保留 asyncio 导入用途
