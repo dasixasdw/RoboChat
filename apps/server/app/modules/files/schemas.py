@@ -37,6 +37,9 @@ class FileOut(BaseModel):
     message_id: uuid.UUID | None = Field(
         default=None, description="关联消息 ID（发送成功后可回填）"
     )
+    image_width: int | None = Field(default=None, description="图片宽度（像素；仅图片文件）")
+    image_height: int | None = Field(default=None, description="图片高度（像素；仅图片文件）")
+    image_format: str | None = Field(default=None, description="图片格式（小写扩展名；仅图片文件）")
 
 
 class FileUploadOut(BaseModel):

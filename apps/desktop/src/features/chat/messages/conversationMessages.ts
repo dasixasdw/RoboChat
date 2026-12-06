@@ -1,6 +1,7 @@
 import { dedupeByIdAndClientMsgId, sortBySeq } from './sortDedupe';
 import type {
   ChatFileMeta,
+  ChatImageMeta,
   ChatMessage,
   MessageDecryptState,
   MessageSendState,
@@ -16,6 +17,48 @@ export function getMessagesForConversation(
 ): ChatMessage[] {
   if (conversationId == null) return [];
   return map[conversationId] ?? [];
+}
+
+/** 图片消息解密完成：写入图片元数据。 */
+export function updateMessageImage(
+  map: MessagesByConversation,
+  conversationId: string,
+  id: string,
+  image: ChatImageMeta,
+): MessagesByConversation {
+  const messages = map[conversationId];
+  if (messages == null) return map;
+  const index = messages.findIndex((message) => message.id === id);
+  if (index === -1) return map;
+  const target = messages[index];
+  if (target == null) return map;
+  const nextMessages = messages.slice();
+  nextMessages[index] = {
+    ...target,
+    kind: 'image',
+    image,
+    content: image.name,
+    decrypt_state: 'decrypted',
+  };
+  return { ...map, [conversationId]: nextMessages };
+}
+
+/** 发送端上传完成后回填本地图片元数据（按 client_msg_id 定位）。 */
+export function updateMessageImageByClientId(
+  map: MessagesByConversation,
+  conversationId: string,
+  client_msg_id: string,
+  image: ChatImageMeta,
+): MessagesByConversation {
+  const messages = map[conversationId];
+  if (messages == null) return map;
+  const index = messages.findIndex((message) => message.client_msg_id === client_msg_id);
+  if (index === -1) return map;
+  const target = messages[index];
+  if (target == null) return map;
+  const nextMessages = messages.slice();
+  nextMessages[index] = { ...target, kind: 'image', image, content: image.name };
+  return { ...map, [conversationId]: nextMessages };
 }
 
 /** 向指定会话追加一条消息，返回新映射；不修改原映射，不影响其它会话。 */

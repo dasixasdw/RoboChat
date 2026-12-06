@@ -54,6 +54,14 @@ _FALLBACK_CONTENT_TYPE = "application/octet-stream"
 _SHARE_TOKEN_BYTES = 32
 #: 合法的 Content-Type 字符集（防止下载头注入）
 _CONTENT_TYPE_PATTERN = re.compile(r"^[A-Za-z0-9!#$&^_.+/-]{1,128}$")
+#: 图片扩展名 → MIME 映射（与前端扩展名白名单保持一致）
+_IMAGE_MIME_BY_EXT = {
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "png": "image/png",
+    "gif": "image/gif",
+    "webp": "image/webp",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,6 +105,10 @@ def _normalize_content_type(raw: str | None) -> str:
     return value
 
 
+def _file_extension(filename: str) -> str:
+    return filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+
+
 class FileService:
     def __init__(self, session: AsyncSession, settings: Settings, storage: StorageProvider) -> None:
         self._session = session
@@ -115,6 +127,9 @@ class FileService:
         content_type: str | None,
         declared_sha256: str,
         conversation_id: uuid.UUID | None = None,
+        image_width: int | None = None,
+        image_height: int | None = None,
+        image_format: str | None = None,
     ) -> UploadOutcome:
         """校验大小/摘要/配额 → 命中缓存或落盘 → 记账 → 返回分享令牌。"""
         size = len(data)
@@ -168,6 +183,13 @@ class FileService:
 
         name = _normalize_filename(filename)
         resolved_content_type = _normalize_content_type(content_type)
+        image_meta = self._normalize_image_meta(
+            filename=name,
+            content_type=resolved_content_type,
+            image_width=image_width,
+            image_height=image_height,
+            image_format=image_format,
+        )
 
         storage_key = storage_key_for(actual_sha256)
         cached = await self._storage.exists(storage_key)
@@ -190,6 +212,9 @@ class FileService:
             share_token_hash=share_token_hash,
             expires_at=expires_at,
             conversation_id=conversation_id,
+            image_width=image_meta[0] if image_meta is not None else None,
+            image_height=image_meta[1] if image_meta is not None else None,
+            image_format=image_meta[2] if image_meta is not None else None,
         )
         await self._repo.commit()
         logger.info(
@@ -204,6 +229,43 @@ class FileService:
             share_token=share_token,
             cached=cached,
         )
+
+    def _normalize_image_meta(
+        self,
+        *,
+        filename: str,
+        content_type: str,
+        image_width: int | None,
+        image_height: int | None,
+        image_format: str | None,
+    ) -> tuple[int, int, str] | None:
+        """校验客户端声明的图片元数据；非图片文件返回 None。"""
+        if image_width is None and image_height is None and image_format is None:
+            return None
+        allowed_formats = {
+            item.strip().lower()
+            for item in self._settings.image_allowed_formats.split(",")
+            if item.strip()
+        }
+        if image_width is None or image_height is None or image_format is None:
+            raise ValidationError("图片必须同时提供宽、高与格式")
+        if image_format.lower() not in allowed_formats:
+            raise ValidationError(f"不支持的图片格式（允许：{', '.join(sorted(allowed_formats))}）")
+        if image_width <= 0 or image_height <= 0:
+            raise ValidationError("图片宽高必须大于 0")
+        if max(image_width, image_height) > self._settings.image_max_dimension:
+            raise ValidationError(
+                f"图片尺寸超过上限（最大 {self._settings.image_max_dimension} 像素）"
+            )
+        extension = _file_extension(filename)
+        if extension not in allowed_formats and extension not in _IMAGE_MIME_BY_EXT:
+            raise ValidationError("图片扩展名不在白名单内")
+        expected_mime = _IMAGE_MIME_BY_EXT.get(extension)
+        if expected_mime is not None and content_type != expected_mime:
+            raise ValidationError("图片 Content-Type 与扩展名不一致")
+        if image_format.lower() not in _IMAGE_MIME_BY_EXT:
+            raise ValidationError("图片格式无法映射到已知 MIME")
+        return image_width, image_height, image_format.lower()
 
     # ----------------------------------------------------------------- 关联消息
     async def link_message(
@@ -225,6 +287,35 @@ class FileService:
         await self._repo.set_message_id(record, message_id)
         await self._repo.commit()
         return FileOut.model_validate(record)
+
+    async def clone_ciphertext_for_owner(
+        self,
+        *,
+        owner_id: uuid.UUID,
+        source: FileObject,
+    ) -> FileObject:
+        """为个人表情包复制一条「仅当前账号拥有」的密文引用，保住物理对象。
+
+        复用源文件的 `storage_key`：物理密文仍只有一份，但新增一行 owner 记账，
+        因此原上传者删除源文件时不会误删表情包依赖的密文。
+        """
+        share_token, share_token_hash = _new_share_token()
+        record = await self._repo.create(
+            owner_id=owner_id,
+            filename=source.filename,
+            content_type=source.content_type,
+            size=source.size,
+            ciphertext_sha256=source.ciphertext_sha256,
+            storage_key=source.storage_key,
+            share_token_hash=share_token_hash,
+            expires_at=None,
+            conversation_id=None,
+            image_width=source.image_width,
+            image_height=source.image_height,
+            image_format=source.image_format,
+        )
+        await self._repo.flush()
+        return record
 
     # ----------------------------------------------------------------- 读取
     async def download(

@@ -28,6 +28,9 @@ class FileRepository:
         share_token_hash: str,
         expires_at: datetime | None,
         conversation_id: uuid.UUID | None = None,
+        image_width: int | None = None,
+        image_height: int | None = None,
+        image_format: str | None = None,
     ) -> FileObject:
         record = FileObject(
             owner_id=owner_id,
@@ -39,6 +42,9 @@ class FileRepository:
             share_token_hash=share_token_hash,
             expires_at=expires_at,
             conversation_id=conversation_id,
+            image_width=image_width,
+            image_height=image_height,
+            image_format=image_format,
         )
         self._session.add(record)
         await self._session.flush()

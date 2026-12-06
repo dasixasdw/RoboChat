@@ -1912,6 +1912,42 @@
             "title": "Id",
             "type": "string"
           },
+          "image_format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "图片格式（小写扩展名；仅图片文件）",
+            "title": "Image Format"
+          },
+          "image_height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "图片高度（像素；仅图片文件）",
+            "title": "Image Height"
+          },
+          "image_width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "图片宽度（像素；仅图片文件）",
+            "title": "Image Width"
+          },
           "message_id": {
             "anyOf": [
               {
@@ -2448,7 +2484,8 @@
             "enum": [
               "text",
               "system",
-              "file"
+              "file",
+              "image"
             ],
             "title": "Kind",
             "type": "string"
@@ -2959,6 +2996,167 @@
           "password"
         ],
         "title": "RegisterRequest",
+        "type": "object"
+      },
+      "StickerCreateRequest": {
+        "properties": {
+          "source_file_id": {
+            "description": "源图片文件 ID（当前用户可访问的图片）",
+            "format": "uuid",
+            "title": "Source File Id",
+            "type": "string"
+          },
+          "source_message_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "可选：来源消息 ID",
+            "title": "Source Message Id"
+          }
+        },
+        "required": [
+          "source_file_id"
+        ],
+        "title": "StickerCreateRequest",
+        "type": "object"
+      },
+      "StickerListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StickerOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit"
+        ],
+        "title": "StickerListOut",
+        "type": "object"
+      },
+      "StickerOut": {
+        "properties": {
+          "account_id": {
+            "format": "uuid",
+            "title": "Account Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "file_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "当前账号的表情包密文文件 ID",
+            "title": "File Id"
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "source_file_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source File Id"
+          },
+          "source_message_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Message Id"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          }
+        },
+        "required": [
+          "id",
+          "account_id",
+          "source_file_id",
+          "file_id",
+          "source_message_id",
+          "width",
+          "height",
+          "format",
+          "size",
+          "created_at"
+        ],
+        "title": "StickerOut",
         "type": "object"
       },
       "SyncAfterOut": {
@@ -5672,6 +5870,64 @@
               "description": "所属会话（会话内文件必填；独立传输不传）",
               "title": "Conversation Id"
             }
+          },
+          {
+            "description": "图片宽度（像素）",
+            "in": "query",
+            "name": "image_width",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "图片宽度（像素）",
+              "title": "Image Width"
+            }
+          },
+          {
+            "description": "图片高度（像素）",
+            "in": "query",
+            "name": "image_height",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "图片高度（像素）",
+              "title": "Image Height"
+            }
+          },
+          {
+            "description": "图片格式（小写扩展名）",
+            "in": "query",
+            "name": "image_format",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 16,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "图片格式（小写扩展名）",
+              "title": "Image Format"
+            }
           }
         ],
         "requestBody": {
@@ -6220,6 +6476,119 @@
         "summary": "未读聚合（会话角标 / 系统通知用）",
         "tags": [
           "notifications"
+        ]
+      }
+    },
+    "/api/v1/stickers": {
+      "get": {
+        "operationId": "list_stickers_api_v1_stickers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StickerListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "我的表情包列表",
+        "tags": [
+          "stickers"
+        ]
+      },
+      "post": {
+        "operationId": "create_sticker_api_v1_stickers_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StickerCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StickerOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "保存图片为个人表情包（幂等）",
+        "tags": [
+          "stickers"
+        ]
+      }
+    },
+    "/api/v1/stickers/{sticker_id}": {
+      "delete": {
+        "operationId": "delete_sticker_api_v1_stickers__sticker_id__delete",
+        "parameters": [
+          {
+            "description": "表情包 ID",
+            "in": "path",
+            "name": "sticker_id",
+            "required": true,
+            "schema": {
+              "description": "表情包 ID",
+              "format": "uuid",
+              "title": "Sticker Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "删除个人表情包（仅删除账号绑定，不影响原图/原消息）",
+        "tags": [
+          "stickers"
         ]
       }
     },

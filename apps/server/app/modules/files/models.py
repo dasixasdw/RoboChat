@@ -19,6 +19,7 @@ from sqlalchemy import (
     BigInteger,
     ForeignKey,
     Index,
+    Integer,
     String,
     UniqueConstraint,
     Uuid,
@@ -68,6 +69,11 @@ class FileObject(Base):
     content_type: Mapped[str] = mapped_column(String(128), nullable=False)
     #: 密文字节数（不是明文字节数）
     size: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    #: 图片元数据（仅 `kind=image` 的文件有效；服务端仍不接触明文像素）
+    image_width: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    image_height: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    #: 图片格式（小写扩展名：jpg/jpeg/png/gif/webp）
+    image_format: Mapped[str | None] = mapped_column(String(16), nullable=True)
     #: 密文 sha256（hex），同时作为内容寻址 key 与完整性校验值
     ciphertext_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     #: 物理对象 key（形如 objects/ab/cd/<sha256>）

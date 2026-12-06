@@ -61,6 +61,11 @@ async def upload_file(
         uuid.UUID | None,
         Query(description="所属会话（会话内文件必填；独立传输不传）"),
     ] = None,
+    image_width: Annotated[int | None, Query(gt=0, description="图片宽度（像素）")] = None,
+    image_height: Annotated[int | None, Query(gt=0, description="图片高度（像素）")] = None,
+    image_format: Annotated[
+        str | None, Query(min_length=1, max_length=16, description="图片格式（小写扩展名）")
+    ] = None,
 ) -> FileUploadOut:
     outcome = await service.upload(
         user=user,
@@ -69,6 +74,9 @@ async def upload_file(
         content_type=content_type,
         declared_sha256=sha256,
         conversation_id=conversation_id,
+        image_width=image_width,
+        image_height=image_height,
+        image_format=image_format,
     )
     return FileUploadOut(
         file=outcome.file,

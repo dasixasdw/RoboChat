@@ -3,6 +3,7 @@
 对外只暴露本文件导出的名字；其他模块请 `from app.modules.files import ...`。
 """
 
+from app.modules.files.deps import get_file_storage
 from app.modules.files.models import FileObject
 from app.modules.files.repository import FileRepository
 from app.modules.files.schemas import FileListOut, FileOut, FileShareOut, FileUploadOut
@@ -17,5 +18,6 @@ __all__ = [
     "FileShareOut",
     "FileUploadOut",
     "UploadOutcome",
+    "get_file_storage",
     "storage_key_for",
 ]

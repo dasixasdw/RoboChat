@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   downloadAndDecryptChatFile,
   formatFileSize,
+  parseImagePayload,
   parseFilePayload,
   payloadToMeta,
   uploadEncryptedFileForChat,
@@ -61,6 +62,29 @@ describe('会话内文件加密上传（M3-FILES-CHAT-8）', () => {
     expect(base64ToBytes(payload.k as string).length).toBe(32);
     expect(base64ToBytes(payload.iv as string).length).toBe(12);
     expect(result.payload.sha256).toBe(input.sha256);
+  });
+});
+
+describe('图片载荷解析', () => {
+  it('带宽高与格式的载荷可解析为图片元数据', () => {
+    const text = JSON.stringify({
+      t: 'botchat.image.v1',
+      fileId: 'f2',
+      name: 'pic.png',
+      size: 10,
+      mime: 'image/png',
+      k: 'a2V5',
+      iv: 'aXY=',
+      sha256: 'abc',
+      width: 640,
+      height: 480,
+      format: 'png',
+    });
+    const image = parseImagePayload(text);
+    expect(image).not.toBeNull();
+    expect(image?.width).toBe(640);
+    expect(image?.height).toBe(480);
+    expect(image?.format).toBe('png');
   });
 });
 

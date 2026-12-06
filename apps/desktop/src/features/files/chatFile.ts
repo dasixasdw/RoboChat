@@ -1,8 +1,9 @@
 import type { DownloadedFile, FileUploadOut } from '@robochat/api-client';
 import { base64ToBytes, bytesToBase64, decryptFile, encryptFile, sha256Hex } from '@robochat/crypto';
-import type { ChatFileMeta } from '../chat/messages/types';
+import type { ChatFileMeta, ChatImageMeta } from '../chat/messages/types';
 
 import { apiClient } from '../auth/api';
+import { readImageDimensions, validateImageFile, type ImageFormat } from './image';
 
 /**
  * 会话内文件传输（M3-FILES-CHAT）客户端链路。
@@ -17,6 +18,8 @@ import { apiClient } from '../auth/api';
  */
 
 export const FILE_PAYLOAD_TAG = 'botchat.file.v1';
+export const IMAGE_PAYLOAD_TAG = 'botchat.image.v1';
+export const STICKER_PAYLOAD_TAG = 'botchat.sticker.v1';
 
 export interface ChatFilePayload {
   /** 载荷类型标记（区分普通文本消息）。 */
@@ -34,6 +37,21 @@ export interface ChatFilePayload {
   sha256: string;
 }
 
+/** 图片消息载荷：展示/保存表情包所需的元数据。 */
+export interface ChatImagePayload {
+  t: typeof IMAGE_PAYLOAD_TAG;
+  fileId: string;
+  name: string;
+  size: number;
+  mime: string;
+  k: string;
+  iv: string;
+  sha256: string;
+  width: number;
+  height: number;
+  format: ImageFormat;
+}
+
 export interface UploadFileDeps {
   uploadFile: (input: {
     filename: string;
@@ -41,6 +59,9 @@ export interface UploadFileDeps {
     contentType?: string | null;
     data: Uint8Array;
     conversationId?: string;
+    imageFormat?: string;
+    imageWidth?: number;
+    imageHeight?: number;
   }) => Promise<FileUploadOut>;
 }
 
@@ -80,6 +101,44 @@ export function parseFilePayload(text: string): ChatFilePayload | null {
   };
 }
 
+/** 解析图片消息载荷；普通文件或文本返回 null。 */
+export function parseImagePayload(text: string): ChatImagePayload | null {
+  if (!text.startsWith('{')) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== 'object' || parsed === null) return null;
+  const candidate = parsed as Record<string, unknown>;
+  if (candidate.t !== IMAGE_PAYLOAD_TAG && candidate.t !== STICKER_PAYLOAD_TAG) return null;
+  if (
+    typeof candidate.fileId !== 'string' ||
+    typeof candidate.name !== 'string' ||
+    typeof candidate.k !== 'string' ||
+    typeof candidate.iv !== 'string' ||
+    typeof candidate.width !== 'number' ||
+    typeof candidate.height !== 'number' ||
+    typeof candidate.format !== 'string'
+  ) {
+    return null;
+  }
+  return {
+    t: IMAGE_PAYLOAD_TAG,
+    fileId: candidate.fileId,
+    name: candidate.name,
+    size: typeof candidate.size === 'number' ? candidate.size : 0,
+    mime: typeof candidate.mime === 'string' ? candidate.mime : 'application/octet-stream',
+    k: candidate.k,
+    iv: candidate.iv,
+    sha256: typeof candidate.sha256 === 'string' ? candidate.sha256 : '',
+    width: candidate.width,
+    height: candidate.height,
+    format: candidate.format as ImageFormat,
+  };
+}
+
 /** 载荷 → UI 元数据。 */
 export function payloadToMeta(payload: ChatFilePayload): ChatFileMeta {
   return {
@@ -90,6 +149,16 @@ export function payloadToMeta(payload: ChatFilePayload): ChatFileMeta {
     keyB64: payload.k,
     ivB64: payload.iv,
     sha256: payload.sha256,
+  };
+}
+
+/** 图片载荷 → UI 元数据（保留宽高与格式）。 */
+export function payloadToImageMeta(payload: ChatImagePayload): ChatImageMeta {
+  return {
+    ...payloadToMeta({ ...payload, t: FILE_PAYLOAD_TAG }),
+    width: payload.width,
+    height: payload.height,
+    format: payload.format,
   };
 }
 
@@ -120,6 +189,88 @@ export async function uploadEncryptedFileForChat(
     sha256: encrypted.sha256,
   };
   return { envelopeText: JSON.stringify(payload), payload, cached: uploaded.cached };
+}
+
+/** 图片 → 本地校验 → 加密 → 上传；返回可放进消息信封的图片载荷 JSON。 */
+export async function uploadEncryptedImageForChat(
+  file: File,
+  conversationId: string,
+  deps: UploadFileDeps = { uploadFile: (input) => apiClient.uploadFile(input) },
+): Promise<{ envelopeText: string; payload: ChatImagePayload; cached: boolean }> {
+  const validated = await validateImageFile(file);
+  const { width, height } = await readImageDimensions(file);
+  const plaintext = new Uint8Array(await file.arrayBuffer());
+  const encrypted = await encryptFile(plaintext, { name: file.name });
+  const uploaded = await deps.uploadFile({
+    filename: file.name,
+    sha256: encrypted.sha256,
+    contentType: validated.mime,
+    data: encrypted.ciphertext,
+    conversationId,
+    imageFormat: validated.format,
+    imageWidth: width,
+    imageHeight: height,
+  });
+
+  const payload: ChatImagePayload = {
+    t: IMAGE_PAYLOAD_TAG,
+    fileId: uploaded.file.id,
+    name: file.name,
+    size: plaintext.length,
+    mime: validated.mime,
+    k: bytesToBase64(encrypted.key),
+    iv: bytesToBase64(encrypted.iv),
+    sha256: encrypted.sha256,
+    width,
+    height,
+    format: validated.format,
+  };
+  return { envelopeText: JSON.stringify(payload), payload, cached: uploaded.cached };
+}
+
+/** 把已保存的表情包重新加密上传为会话内图片（接收方同样有权解密）。 */
+export async function uploadStickerForChat(
+  meta: ChatImageMeta,
+  conversationId: string,
+): Promise<{ envelopeText: string; image: ChatImageMeta }> {
+  const plaintext = await downloadAndDecryptChatFile(meta);
+  const encrypted = await encryptFile(plaintext, { name: meta.name });
+  const uploaded = await apiClient.uploadFile({
+    filename: meta.name,
+    sha256: encrypted.sha256,
+    contentType: meta.mime,
+    data: encrypted.ciphertext,
+    conversationId,
+    imageFormat: meta.format,
+    imageWidth: meta.width,
+    imageHeight: meta.height,
+  });
+  const image: ChatImageMeta = {
+    fileId: uploaded.file.id,
+    name: meta.name,
+    size: plaintext.length,
+    mime: meta.mime,
+    keyB64: bytesToBase64(encrypted.key),
+    ivB64: bytesToBase64(encrypted.iv),
+    sha256: encrypted.sha256,
+    width: meta.width,
+    height: meta.height,
+    format: meta.format,
+  };
+  const payload = {
+    t: STICKER_PAYLOAD_TAG,
+    fileId: image.fileId,
+    name: image.name,
+    size: image.size,
+    mime: image.mime,
+    k: image.keyB64,
+    iv: image.ivB64,
+    sha256: image.sha256,
+    width: image.width,
+    height: image.height,
+    format: image.format,
+  };
+  return { envelopeText: JSON.stringify(payload), image };
 }
 
 /** 下载密文 → 校验 sha256 → 用文件密钥解密，返回明文字节。 */

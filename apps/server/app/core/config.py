@@ -85,6 +85,16 @@ class Settings(BaseSettings):
     files_cleanup_batch_size: int = Field(default=200, ge=1, le=1000)
     #: 服务端密文缓存保留天数（0=不过期，靠用户主动删除）
     files_retention_days: int = Field(default=0, ge=0)
+    #: 图片消息（密文）单次上传上限（字节）
+    image_max_bytes: int = Field(default=10 * 1024 * 1024, gt=0)
+    #: 图片格式白名单（小写扩展名，逗号分隔）
+    image_allowed_formats: str = "jpg,jpeg,png,gif,webp"
+    #: 图片最大宽/高（像素）
+    image_max_dimension: int = Field(default=8192, ge=1, le=32768)
+
+    # --- 个人表情包 ---
+    #: 单账号表情包数量上限
+    sticker_max_per_account: int = Field(default=200, ge=1, le=5000)
 
     # --- 用量与配额（M3-USAGE） ---
     #: 每用户每月可消耗的 AI token 上限（UTC 自然月）；0 表示不限制

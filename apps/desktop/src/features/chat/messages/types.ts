@@ -31,13 +31,22 @@ export interface ChatFileMeta {
   sha256?: string | null;
 }
 
+/** 图片消息元数据（在文件元数据基础上追加宽高与格式）。 */
+export interface ChatImageMeta extends ChatFileMeta {
+  width: number;
+  height: number;
+  format: 'jpg' | 'jpeg' | 'png' | 'gif' | 'webp';
+}
+
 export interface ChatMessage extends MessageLike {
   /** 消息类别：文本 / 文件（system 为服务端系统消息）。 */
-  kind?: 'text' | 'file' | 'system';
+  kind?: 'text' | 'file' | 'image' | 'system';
   /** 服务端内容生命周期状态（active / recalled / interrupted 等）；interrupted 用于 Bot 被取消的 partial。 */
   status?: string;
   /** 文件消息元数据（kind=file 时存在）。 */
   file?: ChatFileMeta | null;
+  /** 图片消息元数据（kind=image 时存在）。 */
+  image?: ChatImageMeta | null;
   content: string;
   sender_id: string;
   /** 发送者类型快照（服务端 `sender_type` / `sender.type`）：`user` / `bot` / `system`。 */

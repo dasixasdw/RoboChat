@@ -647,6 +647,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/stickers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 我的表情包列表 */
+        get: operations["list_stickers_api_v1_stickers_get"];
+        put?: never;
+        /** 保存图片为个人表情包（幂等） */
+        post: operations["create_sticker_api_v1_stickers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stickers/{sticker_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 删除个人表情包（仅删除账号绑定，不影响原图/原消息） */
+        delete: operations["delete_sticker_api_v1_stickers__sticker_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sync/after": {
         parameters: {
             query?: never;
@@ -1639,6 +1674,21 @@ export interface components {
              */
             id: string;
             /**
+             * Image Format
+             * @description 图片格式（小写扩展名；仅图片文件）
+             */
+            image_format?: string | null;
+            /**
+             * Image Height
+             * @description 图片高度（像素；仅图片文件）
+             */
+            image_height?: number | null;
+            /**
+             * Image Width
+             * @description 图片宽度（像素；仅图片文件）
+             */
+            image_width?: number | null;
+            /**
              * Message Id
              * @description 关联消息 ID（发送成功后可回填）
              */
@@ -1919,7 +1969,7 @@ export interface components {
              * @default text
              * @enum {string}
              */
-            kind: "text" | "system" | "file";
+            kind: "text" | "system" | "file" | "image";
             /**
              * Mentions
              * @description @ 提及的主体（Bot 触发判定用）
@@ -2156,6 +2206,64 @@ export interface components {
              * @description 登录名：3-32 位小写字母/数字/下划线
              */
             username: string;
+        };
+        /** StickerCreateRequest */
+        StickerCreateRequest: {
+            /**
+             * Source File Id
+             * Format: uuid
+             * @description 源图片文件 ID（当前用户可访问的图片）
+             */
+            source_file_id: string;
+            /**
+             * Source Message Id
+             * @description 可选：来源消息 ID
+             */
+            source_message_id?: string | null;
+        };
+        /** StickerListOut */
+        StickerListOut: {
+            /** Items */
+            items: components["schemas"]["StickerOut"][];
+            /** Limit */
+            limit: number;
+            /** Total */
+            total: number;
+        };
+        /** StickerOut */
+        StickerOut: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * File Id
+             * @description 当前账号的表情包密文文件 ID
+             */
+            file_id: string | null;
+            /** Format */
+            format: string | null;
+            /** Height */
+            height: number | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Size */
+            size: number;
+            /** Source File Id */
+            source_file_id: string | null;
+            /** Source Message Id */
+            source_message_id: string | null;
+            /** Width */
+            width: number | null;
         };
         /**
          * SyncAfterOut
@@ -3714,6 +3822,12 @@ export interface operations {
                 content_type?: string | null;
                 /** @description 所属会话（会话内文件必填；独立传输不传） */
                 conversation_id?: string | null;
+                /** @description 图片宽度（像素） */
+                image_width?: number | null;
+                /** @description 图片高度（像素） */
+                image_height?: number | null;
+                /** @description 图片格式（小写扩展名） */
+                image_format?: string | null;
             };
             header?: never;
             path?: never;
@@ -4067,6 +4181,89 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NotificationSummaryOut"];
+                };
+            };
+        };
+    };
+    list_stickers_api_v1_stickers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StickerListOut"];
+                };
+            };
+        };
+    };
+    create_sticker_api_v1_stickers_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StickerCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StickerOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_sticker_api_v1_stickers__sticker_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 表情包 ID */
+                sticker_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

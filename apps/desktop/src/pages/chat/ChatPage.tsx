@@ -38,10 +38,12 @@ import {
   updateMessageDecrypt,
   updateMessageFile,
   updateMessageFileByClientId,
+  updateMessageImage,
+  updateMessageImageByClientId,
   updateMessageSendState,
   type MessagesByConversation,
 } from '../../features/chat/messages/conversationMessages';
-import type { ChatMessage } from '../../features/chat/messages/types';
+import type { ChatImageMeta, ChatMessage } from '../../features/chat/messages/types';
 import {
   createSyncTransport,
   createUserScopedCache,
@@ -72,11 +74,23 @@ import {
 import { getE2eeClient, useE2eeStore } from '../../features/e2ee/e2eeManager';
 import {
   downloadAndDecryptChatFile,
+  parseImagePayload,
   parseFilePayload,
+  payloadToImageMeta,
   payloadToMeta,
   saveFileBytes,
   uploadEncryptedFileForChat,
+  uploadEncryptedImageForChat,
+  uploadStickerForChat,
 } from '../../features/files/chatFile';
+import { extensionToFormat } from '../../features/files/image';
+import {
+  deleteSticker,
+  listStickers,
+  loadStickerMetaCache,
+  saveImageAsSticker,
+  type StickerOut,
+} from '../../features/stickers/stickers';
 import {
   ensureNotificationPermission,
   focusAppWindow,
@@ -166,6 +180,32 @@ function Sidebar({
   );
 }
 
+function StickerThumb({ meta }: { meta: ChatImageMeta | null | undefined }) {
+  const [url, setUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (meta === null || meta === undefined) return;
+    let objectUrl: string | null = null;
+    let cancelled = false;
+    void downloadAndDecryptChatFile(meta)
+      .then((bytes) => {
+        if (cancelled) return;
+        objectUrl = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: meta.mime }));
+        setUrl(objectUrl);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+      if (objectUrl !== null) URL.revokeObjectURL(objectUrl);
+    };
+  }, [meta]);
+
+  if (meta === null || meta === undefined || url === null) {
+    return <span className="text-xs text-slate-500">图片</span>;
+  }
+  return <img src={url} alt="表情包" className="max-h-14 max-w-14 rounded object-contain" />;
+}
+
 export interface ChatPageProps {
   /** 连接状态（可选）；未提供时不显示连接状态徽标，也不臆造默认状态。 */
   connectionStatus?: ConnectionStatus;
@@ -198,6 +238,10 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
   const [conversationNotice, setConversationNotice] = useState<string | null>(null);
   const [botDialog, setBotDialog] = useState<ConversationOut | null>(null);
   const [fileNotice, setFileNotice] = useState<string | null>(null);
+  const [stickerPanelOpen, setStickerPanelOpen] = useState(false);
+  const [stickers, setStickers] = useState<StickerOut[]>([]);
+  const [stickerMeta, setStickerMeta] = useState<Record<string, ChatImageMeta>>({});
+  const [stickerNotice, setStickerNotice] = useState<string | null>(null);
   const runtimeStatus = useRuntimeStore((state) => state.status);
   const runtimeRttMs = useRuntimeStore((state) => state.rttMs);
   const e2eeStatus = useE2eeStore((state) => state.status);
@@ -304,6 +348,15 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
     sessionGenerationRef.current += 1;
   }, [user?.id]);
 
+  // 账号切换：清空表情包面板的内存态并移除本账号缓存 key，避免串号。
+  useEffect(() => {
+    const userId = user?.id;
+    if (userId === undefined || userId === null) return;
+    setStickers([]);
+    setStickerMeta({});
+    setStickerPanelOpen(false);
+  }, [user?.id]);
+
   // WebSocket runtime：登录时启动，退出/卸载时停止；outbox 由 runtime 统一冲刷。
   useEffect(() => {
     const userId = user?.id;
@@ -330,7 +383,7 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
         async send(item: OutboxMessageInput): Promise<MessageAck> {
           const sent = await apiClient.sendMessage(item.conversation_id, {
             client_msg_id: item.client_msg_id,
-            kind: (item.kind ?? 'text') as 'text',
+            kind: (item.kind ?? 'text') as 'text' | 'file' | 'image',
             content: item.content as CipherEnvelopeV2,
             mentions: item.mentions,
           });
@@ -386,8 +439,11 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
             if (gen !== sessionGenerationRef.current) return; // 会话代次已变化
             if (useAuthStore.getState().user?.id !== userId) return; // 账号已切换
             const filePayload = parseFilePayload(plaintext);
+            const imagePayload = filePayload === null ? parseImagePayload(plaintext) : null;
             setMessagesByConversation((prev) =>
-              filePayload !== null
+              imagePayload !== null
+                ? updateMessageImage(prev, conversationId, id, payloadToImageMeta(imagePayload))
+                : filePayload !== null
                 ? updateMessageFile(prev, conversationId, id, payloadToMeta(filePayload))
                 : updateMessageDecrypt(prev, conversationId, id, plaintext, 'decrypted'),
             );
@@ -682,12 +738,62 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
     })();
   }
 
+  function startImageSend(file: File, conversationId: string, clientMsgId: string) {
+    const userId = useAuthStore.getState().user?.id;
+    if (userId == null) return;
+    const gen = sessionGenerationRef.current;
+    void (async () => {
+      try {
+        const { envelopeText, payload } = await uploadEncryptedImageForChat(file, conversationId);
+        if (gen !== sessionGenerationRef.current) return;
+        if (useAuthStore.getState().user?.id !== userId) return;
+        pendingFileLinksRef.current.set(clientMsgId, payload.fileId);
+        const meta = payloadToImageMeta(payload);
+        setMessagesByConversation((prev) =>
+          updateMessageImageByClientId(prev, conversationId, clientMsgId, meta),
+        );
+        const envelope = await encryptMessageForSend(envelopeText, conversationId, userId);
+        if (gen !== sessionGenerationRef.current) return;
+        if (useAuthStore.getState().user?.id !== userId) return;
+        const enqueued = await enqueueMessage({
+          client_msg_id: clientMsgId,
+          conversation_id: conversationId,
+          kind: 'image',
+          content: envelope,
+        });
+        if (!enqueued) throw new Error('连接未就绪');
+        await flushOutbox();
+      } catch (error) {
+        if (gen !== sessionGenerationRef.current) return;
+        if (useAuthStore.getState().user?.id !== userId) return;
+        setFileNotice(error instanceof Error ? error.message : '图片发送失败，请重试');
+        setMessagesByConversation((prev) =>
+          updateMessageSendState(prev, conversationId, clientMsgId, 'failed'),
+        );
+      }
+    })();
+  }
+
   function handleSendFiles(files: File[]) {
     if (user === null || selectedConversationId === null) return;
     const conversationId = selectedConversationId;
     const userId = user.id;
     for (const file of files) {
       const clientMsgId = createClientId();
+      const isImage = file.type.startsWith('image/') || extensionToFormat(file.name) !== null;
+      const imageMeta: ChatImageMeta | null = isImage
+        ? {
+            fileId: '',
+            name: file.name,
+            size: file.size,
+            mime: file.type || 'image/*',
+            keyB64: '',
+            ivB64: '',
+            width: 0,
+            height: 0,
+            format: extensionToFormat(file.name) ?? 'jpg',
+          }
+        : null;
       const optimistic: ChatMessage = {
         id: null,
         client_msg_id: clientMsgId,
@@ -696,20 +802,23 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
         send_state: 'sending',
         content: file.name,
         created_at: new Date().toISOString(),
-        kind: 'file',
-        file: {
-          fileId: '',
-          name: file.name,
-          size: file.size,
-          mime: file.type || 'application/octet-stream',
-          keyB64: '',
-          ivB64: '',
-        },
+        kind: isImage ? 'image' : 'file',
+        ...(isImage ? { image: imageMeta } : {
+          file: {
+            fileId: '',
+            name: file.name,
+            size: file.size,
+            mime: file.type || 'application/octet-stream',
+            keyB64: '',
+            ivB64: '',
+          },
+        }),
       };
       setMessagesByConversation((prev) =>
         appendMessageToConversation(prev, conversationId, optimistic),
       );
-      startFileSend(file, conversationId, clientMsgId);
+      if (isImage) startImageSend(file, conversationId, clientMsgId);
+      else startFileSend(file, conversationId, clientMsgId);
     }
   }
 
@@ -721,6 +830,93 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
       saveFileBytes(bytes, meta.name);
     } catch (error) {
       setFileNotice(error instanceof Error ? error.message : '文件下载失败');
+    }
+  }
+
+  async function openStickerPanel() {
+    if (user === null) return;
+    const next = !stickerPanelOpen;
+    setStickerPanelOpen(next);
+    setStickerNotice(null);
+    if (!next) return;
+    try {
+      const [list, meta] = await Promise.all([
+        listStickers(),
+        loadStickerMetaCache(user.id),
+      ]);
+      if (useAuthStore.getState().user?.id !== user.id) return;
+      setStickers(list.items);
+      setStickerMeta(meta);
+    } catch (error) {
+      setStickerNotice(error instanceof Error ? error.message : '表情包加载失败');
+    }
+  }
+
+  async function handleSaveSticker(message: ChatMessage) {
+    const meta = message.image;
+    if (user === null || meta === null || meta === undefined || meta.fileId.length === 0) return;
+    try {
+      await saveImageAsSticker(user.id, meta.fileId, message.id ?? null, meta);
+      setStickerNotice('已保存为个人表情包');
+    } catch (error) {
+      setStickerNotice(error instanceof Error ? error.message : '保存失败，请重试');
+    }
+  }
+
+  async function handleSendSticker(sticker: StickerOut) {
+    if (user === null || selectedConversationId === null) return;
+    const meta = stickerMeta[sticker.id];
+    const fileId = sticker.file_id;
+    if (meta === undefined || fileId === null) {
+      setStickerNotice('表情包缺少本机解密密钥，暂不可发送');
+      return;
+    }
+    const conversationId = selectedConversationId;
+    const userId = user.id;
+    const clientMsgId = createClientId();
+    const optimistic: ChatMessage = {
+      id: null,
+      client_msg_id: clientMsgId,
+      seq: null,
+      sender_id: userId,
+      send_state: 'sending',
+      content: meta.name,
+      created_at: new Date().toISOString(),
+      kind: 'image',
+      image: meta,
+    };
+    setMessagesByConversation((prev) =>
+      appendMessageToConversation(prev, conversationId, optimistic),
+    );
+    try {
+      const { envelopeText, image } = await uploadStickerForChat(meta, conversationId);
+      const envelope = await encryptMessageForSend(envelopeText, conversationId, userId);
+      const enqueued = await enqueueMessage({
+        client_msg_id: clientMsgId,
+        conversation_id: conversationId,
+        kind: 'image',
+        content: envelope,
+      });
+      if (!enqueued) throw new Error('连接未就绪');
+      await flushOutbox();
+      setMessagesByConversation((prev) =>
+        updateMessageImageByClientId(prev, conversationId, clientMsgId, image),
+      );
+      setStickerPanelOpen(false);
+    } catch {
+      setMessagesByConversation((prev) =>
+        updateMessageSendState(prev, conversationId, clientMsgId, 'failed'),
+      );
+    }
+  }
+
+  async function handleDeleteSticker(sticker: StickerOut) {
+    try {
+      await deleteSticker(sticker.id);
+      setStickers((prev) => prev.filter((item) => item.id !== sticker.id));
+      setStickerNotice('表情包已删除');
+    } catch (error) {
+      setStickerNotice(error instanceof Error ? error.message : '删除失败，请重试');
     }
   }
 
@@ -1155,6 +1351,14 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
             >
               文件传输
             </Button>
+            <Button
+              variant="ghost"
+              className="px-3 py-1 text-xs"
+              onClick={() => void openStickerPanel()}
+              disabled={activeConversation === null}
+            >
+              表情包
+            </Button>
             <Button variant="ghost" className="px-3 py-1 text-xs" onClick={() => navigate('/ai')}>
               AI 助手
             </Button>
@@ -1184,6 +1388,7 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
             onRecall={(message) => void handleRecall(message)}
             peerReadSeq={selectedConversationId !== null ? (peerReadSeqs[selectedConversationId] ?? 0) : 0}
             onDownloadFile={(message) => void handleDownloadFile(message)}
+            onSaveSticker={(message) => void handleSaveSticker(message)}
             onLoadOlder={loadOlderMessages}
             loadingOlder={historyStatus === 'loading'}
             historyError={historyStatus === 'error'}
@@ -1220,15 +1425,55 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
               </div>
             ) : null}
             {activeConversation !== null ? (
-              <Composer
-                value={draft}
-                onChange={setDraft}
-                onSend={handleSend}
-                onFiles={handleSendFiles}
-                maxLength={2000}
-                disabled={activeConversation === null}
-                placeholder={activeConversation === null ? '选择一个会话开始聊天' : '输入消息…'}
-              />
+              <>
+                {stickerNotice !== null ? (
+                  <div className="mb-2 flex items-center justify-between rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-3 py-2 text-xs text-indigo-200">
+                    <span>{stickerNotice}</span>
+                    <button type="button" onClick={() => setStickerNotice(null)} aria-label="关闭提示">
+                      ✕
+                    </button>
+                  </div>
+                ) : null}
+                {stickerPanelOpen ? (
+                  <div className="mb-2 max-h-44 overflow-y-auto rounded-lg border border-slate-700 bg-slate-900/70 p-2">
+                    {stickers.length === 0 ? (
+                      <p className="py-3 text-center text-xs text-slate-500">还没有保存的表情包</p>
+                    ) : (
+                      <div className="flex flex-wrap gap-2">
+                        {stickers.map((sticker) => (
+                          <div key={sticker.id} className="group relative">
+                            <button
+                              type="button"
+                              onClick={() => void handleSendSticker(sticker)}
+                              className="grid size-16 place-items-center rounded-lg border border-slate-700 bg-slate-800"
+                              title={sticker.format?.toUpperCase() ?? '表情包'}
+                            >
+                              <StickerThumb meta={stickerMeta[sticker.id]} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteSticker(sticker)}
+                              className="absolute -right-1 -top-1 hidden size-5 place-items-center rounded-full bg-red-500/90 text-xs text-white group-hover:grid"
+                              aria-label="删除表情包"
+                            >
+                              ×
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : null}
+                <Composer
+                  value={draft}
+                  onChange={setDraft}
+                  onSend={handleSend}
+                  onFiles={handleSendFiles}
+                  maxLength={2000}
+                  disabled={activeConversation === null}
+                  placeholder={activeConversation === null ? '选择一个会话开始聊天' : '输入消息…'}
+                />
+              </>
             ) : null}
           </div>
         ) : null}

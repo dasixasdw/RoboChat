@@ -33,7 +33,7 @@ MAX_CONTENT_BYTES = 256 * 1024
 #: 接收者数量上限
 MAX_RECIPIENTS = 256
 
-MessageKind = Literal["text", "system", "file"]
+MessageKind = Literal["text", "system", "file", "image"]
 
 
 class Mention(BaseModel):

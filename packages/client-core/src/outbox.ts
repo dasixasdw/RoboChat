@@ -12,7 +12,7 @@ export interface OutboxMention {
 export interface OutboxMessageInput {
   client_msg_id: string;
   conversation_id: string;
-  kind?: 'text' | 'file';
+  kind?: 'text' | 'file' | 'image';
   content: unknown;
   reply_to_message_id?: string | null;
   /** 明文输入阶段的提及/指令元数据；离线重试时随条目一起持久化并原样重发。 */

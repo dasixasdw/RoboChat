@@ -1,9 +1,11 @@
+import { useEffect, useState } from 'react';
+
 import { formatDateTime } from '@robochat/shared';
 
-import { formatFileSize } from '../../files/chatFile';
+import { downloadAndDecryptChatFile, formatFileSize } from '../../files/chatFile';
 import { isWithinRecallWindow } from './recallWindow';
 import { BotBadge, SenderAvatar } from './SenderAvatar';
-import type { ChatMessage, MessageSendState } from './types';
+import type { ChatImageMeta, ChatMessage, MessageSendState } from './types';
 
 export interface MessageBubbleProps {
   message: ChatMessage;
@@ -17,6 +19,103 @@ export interface MessageBubbleProps {
   readByPeer?: boolean;
   /** 下载文件（仅文件消息） */
   onDownloadFile?: (message: ChatMessage) => void;
+  /** 把图片消息保存为个人表情包 */
+  onSaveSticker?: (message: ChatMessage) => void;
+}
+
+function ImageBubble({
+  meta,
+  onSave,
+}: {
+  meta: ChatImageMeta;
+  onSave?: () => void;
+}) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [error, setError] = useState(false);
+  const [preview, setPreview] = useState(false);
+
+  useEffect(() => {
+    let objectUrl: string | null = null;
+    let cancelled = false;
+    void downloadAndDecryptChatFile(meta)
+      .then((bytes) => {
+        if (cancelled) return;
+        objectUrl = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: meta.mime }));
+        setUrl(objectUrl);
+        setError(false);
+      })
+      .catch(() => {
+        if (!cancelled) setError(true);
+      });
+    return () => {
+      cancelled = true;
+      if (objectUrl !== null) URL.revokeObjectURL(objectUrl);
+    };
+  }, [meta]);
+
+  if (error) {
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          setError(false);
+          setUrl(null);
+          void downloadAndDecryptChatFile(meta)
+            .then((bytes) => {
+              const next = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: meta.mime }));
+              setUrl(next);
+            })
+            .catch(() => setError(true));
+        }}
+        className="grid h-40 w-48 place-items-center rounded-lg border border-red-500/40 bg-red-500/10 text-xs text-red-200"
+      >
+        图片加载失败，点击重试
+      </button>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-1">
+      {url === null ? (
+        <div className="grid h-40 w-48 place-items-center rounded-lg bg-slate-700/30 text-xs text-slate-400">
+          加载中…
+        </div>
+      ) : (
+        <button type="button" onClick={() => setPreview(true)} className="block">
+          <img
+            src={url}
+            alt={meta.name}
+            loading="lazy"
+            className="max-h-64 max-w-[16rem] rounded-lg object-contain"
+          />
+        </button>
+      )}
+      <div className="flex items-center justify-between text-[11px] opacity-80">
+        <span>
+          {meta.width}×{meta.height} · {meta.format.toUpperCase()}
+        </span>
+        {onSave !== undefined ? (
+          <button
+            type="button"
+            onClick={onSave}
+            className="ml-2 text-indigo-300 underline-offset-2 hover:underline"
+          >
+            保存为表情包
+          </button>
+        ) : null}
+      </div>
+      {preview && url !== null ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-4"
+          onClick={() => setPreview(false)}
+        >
+          <img src={url} alt={meta.name} className="max-h-full max-w-full object-contain" />
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 /** 非默认态的发送状态文案；sent 为默认态，不额外标注。 */
@@ -35,12 +134,15 @@ export function MessageBubble({
   onRecall,
   readByPeer = false,
   onDownloadFile,
+  onSaveSticker,
 }: MessageBubbleProps) {
   const statusLabel = SEND_STATE_LABEL[message.send_state];
   const isFailed = message.send_state === 'failed';
   const isInterrupted = message.status === 'interrupted';
   const file = message.file ?? null;
   const isFile = message.kind === 'file' && file !== null && file.name.length > 0;
+  const image = message.image ?? null;
+  const isImage = message.kind === 'image' && image !== null && image.fileId.length > 0;
 
   const isBot = message.sender_type === 'bot';
   const senderName = message.sender_display_name?.trim() ?? '';
@@ -74,7 +176,12 @@ export function MessageBubble({
             isMine ? 'bubble-own' : 'bubble-received'
           } ${isFailed ? 'border border-red-500/40' : ''}`}
         >
-          {isFile ? (
+          {isImage ? (
+            <ImageBubble
+              meta={image}
+              onSave={onSaveSticker !== undefined ? () => onSaveSticker(message) : undefined}
+            />
+          ) : isFile ? (
             <div className="flex items-center gap-2">
               <span aria-hidden="true" className="text-lg">
                 📎

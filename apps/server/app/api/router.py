@@ -19,6 +19,7 @@ from app.modules.messages.router import router as messages_router
 from app.modules.network.router import router as network_router
 from app.modules.notifications.router import router as notifications_router
 from app.modules.presence.router import router as presence_router
+from app.modules.stickers.router import router as stickers_router
 from app.modules.sync.router import router as sync_router
 from app.modules.usage.router import router as usage_router
 from app.modules.users.router import router as users_router
@@ -36,6 +37,7 @@ api_router.include_router(network_router)
 api_router.include_router(sync_router)
 api_router.include_router(notifications_router)
 api_router.include_router(presence_router)
+api_router.include_router(stickers_router)
 api_router.include_router(usage_router)
 api_router.include_router(files_router)
 api_router.include_router(ai_run_router)

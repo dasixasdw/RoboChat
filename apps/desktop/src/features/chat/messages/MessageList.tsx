@@ -18,6 +18,8 @@ export interface MessageListProps {
   peerReadSeq?: number;
   /** 下载文件，透传给消息气泡 */
   onDownloadFile?: (message: ChatMessage) => void;
+  /** 保存为表情包，透传给消息气泡 */
+  onSaveSticker?: (message: ChatMessage) => void;
   /** 滚动到顶部时触发加载更早历史消息 */
   onLoadOlder?: () => void;
   /** 是否正在加载更早历史消息 */
@@ -54,6 +56,7 @@ export function MessageList({
   onRecall,
   peerReadSeq = 0,
   onDownloadFile,
+  onSaveSticker,
   onLoadOlder,
   loadingOlder = false,
   historyError = false,
@@ -159,6 +162,7 @@ export function MessageList({
             peerReadSeq >= (message.seq ?? 0)
           }
           onDownloadFile={onDownloadFile}
+          onSaveSticker={onSaveSticker}
         />
       ))}
       {streamingDrafts.map((draft) => (

@@ -61,6 +61,12 @@ export interface UploadFileInput {
   data: Uint8Array | ArrayBuffer;
   /** 所属会话（会话内文件；独立传输不传）。 */
   conversationId?: string;
+  /** 图片宽度（像素；仅图片消息）。 */
+  imageWidth?: number;
+  /** 图片高度（像素；仅图片消息）。 */
+  imageHeight?: number;
+  /** 图片格式（小写扩展名；仅图片消息）。 */
+  imageFormat?: string;
 }
 
 /** 下载结果：密文 + 服务端摘要/文件名响应头。 */
@@ -68,6 +74,30 @@ export interface DownloadedFile {
   data: Uint8Array;
   sha256: string | null;
   filename: string | null;
+}
+
+export interface StickerCreateRequest {
+  source_file_id: string;
+  source_message_id?: string | null;
+}
+
+export interface StickerOut {
+  id: string;
+  account_id: string;
+  source_file_id: string | null;
+  file_id: string | null;
+  source_message_id: string | null;
+  width: number | null;
+  height: number | null;
+  format: string | null;
+  size: number;
+  created_at: string;
+}
+
+export interface StickerListOut {
+  items: StickerOut[];
+  total: number;
+  limit: number;
 }
 
 export interface ApiClientOptions {
@@ -624,6 +654,9 @@ export class ApiClient {
     if (input.conversationId !== undefined && input.conversationId.length > 0) {
       search.set('conversation_id', input.conversationId);
     }
+    if (input.imageWidth !== undefined) search.set('image_width', String(input.imageWidth));
+    if (input.imageHeight !== undefined) search.set('image_height', String(input.imageHeight));
+    if (input.imageFormat !== undefined) search.set('image_format', input.imageFormat);
     const response = await this.execute(`/api/v1/files?${search.toString()}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/octet-stream' },
@@ -676,6 +709,19 @@ export class ApiClient {
   /** 轮换分享令牌：旧分享地址立即失效，返回新的令牌。 */
   rotateFileShare(fileId: string): Promise<FileShareOut> {
     return this.request<FileShareOut>(`/api/v1/files/${fileId}/share`, { method: 'POST' });
+  }
+
+  // ------------------------------------------------------------ 个人表情包
+  saveSticker(payload: StickerCreateRequest): Promise<StickerOut> {
+    return this.request<StickerOut>('/api/v1/stickers', { method: 'POST', body: payload });
+  }
+
+  listStickers(): Promise<StickerListOut> {
+    return this.request<StickerListOut>('/api/v1/stickers', { method: 'GET' });
+  }
+
+  deleteSticker(stickerId: string): Promise<void> {
+    return this.request<void>(`/api/v1/stickers/${stickerId}`, { method: 'DELETE' });
   }
 }
 
