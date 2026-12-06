@@ -152,6 +152,9 @@ importers:
 
   packages/crypto:
     dependencies:
+      '@noble/curves':
+        specifier: ^2.0.1
+        version: 2.4.0
       '@noble/post-quantum':
         specifier: ^0.7.1
         version: 0.7.1

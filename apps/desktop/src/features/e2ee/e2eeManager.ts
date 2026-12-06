@@ -9,6 +9,7 @@ import { loadIdentity, saveIdentity } from './storage';
 /** 初始化时生成的 ML-KEM 算法（保持默认第一个为 ml-kem-512）。 */
 const ML_KEM_ALGORITHMS = ['ml-kem-512', 'ml-kem-768', 'ml-kem-1024'];
 const POLAR_LAC_ALGORITHMS = ['polar-lac-256', 'polar-lac-128', 'polar-lac-light'];
+const HYBRID_ALGORITHMS = ['x25519-ml-kem-1024'];
 
 export type E2eeStatus = 'uninitialized' | 'initializing' | 'initialized' | 'error';
 
@@ -141,8 +142,16 @@ export async function initializeE2ee(userId: string): Promise<void> {
             }
           }
         }
+        // 新老账号都补齐混合 KEM 公钥（X25519 + ML-KEM-1024）
+        for (const alg of HYBRID_ALGORITHMS) {
+          const has = next.availableAlgorithms.some((a) => a.id === alg && a.available);
+          if (!has) {
+            const changed = await next.addAlgorithmKey(alg);
+            bundleChanged = bundleChanged || changed;
+          }
+        }
       } else {
-        const algorithms = [...ML_KEM_ALGORITHMS];
+        const algorithms = [...ML_KEM_ALGORITHMS, ...HYBRID_ALGORITHMS];
         if (polarLacReady) algorithms.push(...POLAR_LAC_ALGORITHMS);
         next = await E2eeClient.create({ selfId: id, algorithms });
         bundleChanged = true;

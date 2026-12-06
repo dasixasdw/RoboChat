@@ -32,7 +32,7 @@ export function NotificationsSettings() {
   const platform = getPlatform().kind;
 
   return (
-    <section className="mt-6 border-t border-slate-800 pt-4">
+    <section className="space-y-3">
       <h2 className="text-sm font-semibold text-slate-200">通知</h2>
       <div className="mt-3 space-y-3 text-xs text-slate-400">
         <label className="flex items-start gap-2">

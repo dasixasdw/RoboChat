@@ -32,6 +32,14 @@ export interface E2eeClientOptions {
   identity?: KemIdentity;
 }
 
+const DEFAULT_ALGORITHM_ORDER = [
+  'ml-kem-512',
+  'ml-kem-768',
+  'ml-kem-1024',
+  'polar-lac-256',
+  'x25519-ml-kem-1024',
+] as const;
+
 export class E2eeClient {
   readonly selfId: string;
   private identity: KemIdentity;
@@ -64,11 +72,15 @@ export class E2eeClient {
         (id) => identity !== undefined && identity.secretKeys[id] !== undefined,
       );
       if (usable.length === 0) throw new Error('恢复的身份里缺少所选算法的私钥');
-      return new E2eeClient(selfId, identity, usable[0]!);
+      const preferred =
+        DEFAULT_ALGORITHM_ORDER.find((id) => usable.includes(id)) ?? usable[0]!;
+      return new E2eeClient(selfId, identity, preferred);
     }
 
     identity = await createKemIdentity(requestedIds);
-    return new E2eeClient(selfId, identity, requestedIds[0]!);
+    const preferred =
+      DEFAULT_ALGORITHM_ORDER.find((id) => requestedIds.includes(id)) ?? requestedIds[0]!;
+    return new E2eeClient(selfId, identity, preferred);
   }
 
   /** 可直接作为 `PUT /me/public-key` 的字符串（包含全部已生成算法的公钥）。 */

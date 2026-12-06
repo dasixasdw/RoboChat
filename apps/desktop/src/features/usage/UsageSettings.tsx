@@ -57,7 +57,7 @@ export function UsageSettings() {
   const percent = unlimited || quota <= 0 ? 0 : Math.min(100, (used / quota) * 100);
 
   return (
-    <section className="mt-6 border-t border-slate-800 pt-4">
+    <section className="space-y-3">
       <h2 className="text-sm font-semibold text-slate-200">用量与配额</h2>
 
       {loading && summary === null ? (

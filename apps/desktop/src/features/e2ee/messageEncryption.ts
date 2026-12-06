@@ -141,6 +141,22 @@ export async function resolveRecipients(
  * 对一组接收者加密。含 Bot 时强制使用 ML-KEM-768/1024（Bot 不支持 512），
  * 纯人类会话仍使用当前选中算法。
  */
+function bundleHasAlgorithm(bundle: string, algorithmId: string): boolean {
+  try {
+    const parsed = JSON.parse(bundle) as { keys?: Record<string, unknown> };
+    return typeof parsed.keys?.[algorithmId] === 'string';
+  } catch {
+    return false;
+  }
+}
+
+function pickCommonAlgorithm(
+  recipients: ResolvedRecipient[],
+  candidates: string[],
+): string | undefined {
+  return candidates.find((id) => recipients.every((r) => bundleHasAlgorithm(r.publicKeyBundle, id)));
+}
+
 export async function encryptForRecipients(
   plaintext: string,
   recipients: ResolvedRecipient[],
@@ -149,14 +165,26 @@ export async function encryptForRecipients(
   const client = getE2eeClient(currentUserId);
   if (client === null) throw new E2eeMessageError('E2EE 尚未初始化', 'E2EE_NOT_READY');
   const mode = loadE2eeMode();
+  const hasBot = recipients.some((r) => r.isBot);
+  const hybridCommon =
+    !hasBot &&
+    recipients.every((r) => bundleHasAlgorithm(r.publicKeyBundle, 'x25519-ml-kem-1024'));
   const algorithmId =
     mode === 'polar-lac-256'
       ? 'polar-lac-256'
       : mode === 'ml-kem-1024'
-        ? 'ml-kem-1024'
-        : recipients.some((r) => r.isBot)
-          ? pickBotAlgorithm(client)
-          : undefined;
+        ? pickCommonAlgorithm(recipients, ['ml-kem-1024', 'ml-kem-768', 'ml-kem-512'])
+        : mode === 'hybrid-x25519-mlkem-1024'
+          ? hybridCommon
+            ? 'x25519-ml-kem-1024'
+            : pickCommonAlgorithm(recipients, [
+                'ml-kem-1024',
+                'ml-kem-768',
+                'ml-kem-512',
+              ])
+          : hasBot
+            ? pickBotAlgorithm(client)
+            : undefined;
   return client.encrypt(
     plaintext,
     recipients.map((r) => ({ userId: r.userId, publicKeyBundle: r.publicKeyBundle })),

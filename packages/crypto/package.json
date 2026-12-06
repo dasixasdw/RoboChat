@@ -15,7 +15,8 @@
     "test:e2e": "vitest run tests/e2ee-e2e.test.ts"
   },
   "dependencies": {
-    "@noble/post-quantum": "^0.7.1"
+    "@noble/post-quantum": "^0.7.1",
+    "@noble/curves": "^2.0.1"
   },
   "devDependencies": {
     "typescript": "^5.9.3",
