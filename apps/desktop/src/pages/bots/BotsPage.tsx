@@ -61,7 +61,7 @@ export function BotsPage({ listBots, deleteBot }: BotsPageProps = {}) {
   }
 
   return (
-    <div className="flex h-full items-center justify-center bg-[radial-gradient(circle_at_top,_#1e293b_0%,_#070b14_55%)] px-6">
+    <div className="flex h-full items-center justify-center app-background px-6">
       <div className="w-full max-w-2xl rounded-2xl border border-slate-800 bg-slate-900/70 p-6 shadow-2xl backdrop-blur">
         <header className="mb-6 flex items-center justify-between">
           <div>

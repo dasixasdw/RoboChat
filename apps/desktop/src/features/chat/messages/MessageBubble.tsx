@@ -57,7 +57,7 @@ export function MessageBubble({
         ) : null}
         <div
           className={`rounded-2xl px-3 py-2 ${
-            isMine ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-100'
+            isMine ? 'bubble-own' : 'bubble-received'
           } ${isFailed ? 'border border-red-500/40' : ''}`}
         >
           {isFile ? (
@@ -73,7 +73,7 @@ export function MessageBubble({
                 <button
                   type="button"
                   onClick={() => onDownloadFile(message)}
-                  className="ml-2 shrink-0 rounded-md border border-white/30 px-2 py-1 text-[11px] transition hover:border-white/60"
+                  className="ml-2 shrink-0 rounded-md border border-current/30 px-2 py-1 text-[11px] transition hover:border-current/60"
                 >
                   下载
                 </button>
@@ -84,11 +84,7 @@ export function MessageBubble({
               {message.content.trim().length === 0 ? '（空消息）' : message.content}
             </p>
           )}
-          <div
-            className={`mt-1 flex items-center gap-1.5 text-[11px] ${
-              isMine ? 'text-indigo-200/80' : 'text-slate-400'
-            }`}
-          >
+          <div className="mt-1 flex items-center gap-1.5 text-[11px] opacity-80">
             {statusLabel !== null ? (
               <span className={isFailed ? 'font-medium text-red-300' : undefined}>{statusLabel}</span>
             ) : null}

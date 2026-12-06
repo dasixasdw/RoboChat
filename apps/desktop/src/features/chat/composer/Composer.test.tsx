@@ -147,3 +147,31 @@ describe('Composer：提及/指令解析（M2-BOT）', () => {
   });
 });
 
+describe('Composer：拖动调整高度', () => {
+  it('上下拖动调整输入框高度', () => {
+    render(<Composer value="" onChange={() => undefined} onSend={() => undefined} />);
+    const handle = screen.getByLabelText('拖动调整输入框高度');
+    const textarea = screen.getByRole('textbox') as HTMLTextAreaElement;
+
+    expect(textarea.style.height).toBe('44px');
+
+    fireEvent.mouseDown(handle, { clientY: 100 });
+    fireEvent.mouseMove(window, { clientY: 60 });
+    fireEvent.mouseUp(window);
+
+    expect(textarea.style.height).toBe('84px');
+  });
+
+  it('拖动超出上限时被夹到最大值', () => {
+    render(<Composer value="" onChange={() => undefined} onSend={() => undefined} />);
+    const handle = screen.getByLabelText('拖动调整输入框高度');
+    const textarea = screen.getByRole('textbox') as HTMLTextAreaElement;
+
+    fireEvent.mouseDown(handle, { clientY: 100 });
+    fireEvent.mouseMove(window, { clientY: -500 });
+    fireEvent.mouseUp(window);
+
+    expect(textarea.style.height).toBe('320px');
+  });
+});
+

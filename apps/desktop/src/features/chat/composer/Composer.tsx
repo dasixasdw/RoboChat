@@ -1,8 +1,17 @@
-import { useRef, useState, type ChangeEvent, type DragEvent, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+} from 'react';
 
 import { Button } from '@robochat/ui';
 
 import { parseMentions, type ParsedMention } from './mentionParser';
+import { COMPOSER_MIN_HEIGHT, resizeHeightFromDrag } from './resize';
 
 export interface ComposerProps {
   /** 输入内容（受控，由父组件管理，组件不负责清空） */
@@ -38,9 +47,33 @@ export function Composer({
 }: ComposerProps) {
   const [composing, setComposing] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [height, setHeight] = useState(COMPOSER_MIN_HEIGHT);
+  const [resizing, setResizing] = useState(false);
+  const dragStartRef = useRef({ startY: 0, startHeight: COMPOSER_MIN_HEIGHT });
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const canSend = !disabled && value.trim().length > 0;
+
+  // 拖动调整高度：按下时记录起点，拖动期间在 window 上跟踪移动/释放。
+  useEffect(() => {
+    if (!resizing) return;
+    const handleMouseMove = (event: globalThis.MouseEvent) => {
+      const { startY, startHeight } = dragStartRef.current;
+      setHeight(resizeHeightFromDrag(startHeight, startY, event.clientY));
+    };
+    const handleMouseUp = () => setResizing(false);
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+    };
+  }, [resizing]);
+
+  function handleResizeStart(event: MouseEvent<HTMLDivElement>) {
+    dragStartRef.current = { startY: event.clientY, startHeight: height };
+    setResizing(true);
+  }
 
   function handleChange(event: ChangeEvent<HTMLTextAreaElement>) {
     const next = event.target.value;
@@ -128,6 +161,13 @@ export function Composer({
         </>
       ) : null}
       <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div
+          role="separator"
+          aria-label="拖动调整输入框高度"
+          title="上下拖动调整高度"
+          onMouseDown={handleResizeStart}
+          className="h-1.5 w-full shrink-0 cursor-ns-resize rounded-full bg-slate-700/50 transition hover:bg-slate-600"
+        />
         <textarea
           value={value}
           onChange={handleChange}
@@ -138,7 +178,8 @@ export function Composer({
           maxLength={maxLength}
           placeholder={placeholder}
           rows={1}
-          className="max-h-40 min-h-[2.75rem] w-full resize-none bg-transparent px-2 py-1.5 text-sm text-slate-100 outline-none placeholder:text-slate-500 disabled:cursor-not-allowed disabled:text-slate-500"
+          style={{ height: `${height}px` }}
+          className="w-full resize-none bg-transparent px-2 py-1.5 text-sm text-slate-100 outline-none placeholder:text-slate-500 disabled:cursor-not-allowed disabled:text-slate-500"
         />
         {maxLength !== undefined ? (
           <span className="self-end px-1 text-[11px] tabular-nums text-slate-500">
