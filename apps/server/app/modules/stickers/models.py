@@ -9,7 +9,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, Index, String, UniqueConstraint, Uuid, func
+from sqlalchemy import BigInteger, ForeignKey, Index, String, UniqueConstraint, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, UTCDateTime
@@ -58,7 +58,7 @@ class Sticker(Base):
     width: Mapped[int | None] = mapped_column(nullable=True)
     height: Mapped[int | None] = mapped_column(nullable=True)
     format: Mapped[str | None] = mapped_column(String(16), nullable=True)
-    size: Mapped[int] = mapped_column(nullable=False, default=0, server_default="0")
+    size: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, server_default="0")
     #: active | deleted（删除只软删绑定，不动原图/原消息/表情包专属密文）
     status: Mapped[str] = mapped_column(
         String(16), nullable=False, default="active", server_default="active"
