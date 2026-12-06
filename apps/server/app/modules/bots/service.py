@@ -12,12 +12,14 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
+from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import authz
 from app.core.config import Settings
 from app.core.e2ee import E2eeError, create_identity, decrypt_message
 from app.core.errors import ForbiddenError, NotFoundError
+from app.modules.ai import AISecretBox
 from app.modules.bots.key_service import BotKeyService
 from app.modules.bots.models import Bot
 from app.modules.bots.repository import BotRepository
@@ -41,6 +43,7 @@ class BotService:
         self._session = session
         self._repo = BotRepository(session)
         self._keys = BotKeyService(settings)
+        self._secrets = AISecretBox(settings)
 
     # ----------------------------------------------------------------- CRUD
     async def create_bot(self, user: User, payload: BotCreateRequest) -> BotOut:
@@ -52,6 +55,8 @@ class BotService:
         bot.model = payload.model
         bot.system_prompt = payload.system_prompt
         bot.params = payload.params
+        bot.tools = payload.tools or []
+        bot.api_key_ciphertext = self._encrypt_api_key(payload.api_key)
         bot.enabled = payload.enabled
         await self._repo.create_key_version(
             bot_id=bot.id,
@@ -85,7 +90,14 @@ class BotService:
 
     async def update_bot(self, user: User, bot_id: uuid.UUID, payload: BotUpdateRequest) -> BotOut:
         bot = await self._require_owned_bot(user, bot_id)
-        for field, value in payload.model_dump(exclude_unset=True).items():
+        data = payload.model_dump(exclude_unset=True)
+        if "api_key" in data:
+            # 空值/空串清空，非空则重新加密；密文永不明文落库
+            bot.api_key_ciphertext = self._encrypt_api_key(payload.api_key)
+            data.pop("api_key")
+        if "tools" in data:
+            bot.tools = data.pop("tools") or []
+        for field, value in data.items():
             setattr(bot, field, value)
         await self._session.commit()
         # onupdate 使 updated_at 过期，需重新加载（避免 MissingGreenlet）
@@ -259,6 +271,25 @@ class BotService:
         if bot is None:
             raise NotFoundError("Bot 不存在")
         return bot
+
+    # ------------------------------------------------------------ API Key
+    def _encrypt_api_key(self, api_key: SecretStr | None) -> str | None:
+        """把明文 provider API Key 加密成密文；空值返回 None（表示未配置）。"""
+        if api_key is None:
+            return None
+        value = api_key.get_secret_value().strip()
+        if not value:
+            return None
+        return self._secrets.encrypt_text(value)
+
+    def decrypt_api_key(self, bot: Bot) -> str | None:
+        """解密 Bot 自身 provider API Key；未配置返回 None。
+
+        密文无法解密时抛异常（不静默回退到全局 key），由调用方决定是否降级。
+        """
+        if not bot.api_key_ciphertext:
+            return None
+        return self._secrets.decrypt_text(bot.api_key_ciphertext)
 
 
 __all__ = ["BotService"]

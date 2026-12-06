@@ -18,8 +18,6 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 
-from app.modules.ai.schemas import AITool
-
 
 @dataclass(frozen=True, slots=True)
 class BotSpec:
@@ -37,8 +35,8 @@ class BotSpec:
     system_prompt: str | None = None
     #: Bot 的 provider 凭证；只允许来自服务端配置，不接受用户请求携带
     api_key: str | None = None
-    #: 本次运行允许模型调用的工具
-    tools: list[AITool] | None = None
+    #: 本次运行允许模型调用的工具名列表（allowlist；Worker 解析为注册表）
+    tools: list[str] | None = None
 
 
 __all__ = ["BotSpec"]

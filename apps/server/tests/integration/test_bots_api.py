@@ -16,7 +16,7 @@ from app.core.e2ee import (
     parse_public_key_bundle,
 )
 from app.core.errors import ForbiddenError
-from app.modules.bots import BotService
+from app.modules.bots import Bot, BotService
 from app.modules.bots.principal import BotPrincipalProvider
 from app.modules.conversations import ConversationRepository
 from app.modules.messages import MessageSendRequest, MessageService
@@ -233,6 +233,59 @@ async def test_decrypt_rejects_non_recipient(client: AsyncClient, test_settings:
             await BotService(session, test_settings).decrypt_message_for_bot(
                 bot_id, outcome.message.id
             )
+
+
+@pytest.mark.integration
+async def test_bot_tools_and_api_key_stored_encrypted(
+    client: AsyncClient, test_settings: Any
+) -> None:
+    """工具配置可读写；API Key 加密落库、可解密还原、绝不通过接口返回。"""
+    alice = await _register(client, "alicekey")
+
+    response = await client.post(
+        f"{API}/bots",
+        json={
+            "name": "带工具助手",
+            "provider": "openai-compatible",
+            "tools": ["get_conversation_history", "echo"],
+            "api_key": "sk-bot-secret-123",
+        },
+        headers=alice["headers"],
+    )
+    assert response.status_code == 201, response.text
+    bot = response.json()
+    bot_id = uuid.UUID(bot["id"])
+    assert bot["tools"] == ["get_conversation_history", "echo"]
+    # 对外响应不含 api_key 字段，也不含明文
+    assert "api_key" not in bot
+    assert "sk-bot-secret-123" not in str(bot)
+
+    async with get_sessionmaker()() as session:
+        stored = await session.get(Bot, bot_id)
+        assert stored.api_key_ciphertext is not None
+        assert "sk-bot-secret-123" not in stored.api_key_ciphertext
+        assert BotService(session, test_settings).decrypt_api_key(stored) == "sk-bot-secret-123"
+
+    # 更新 tools / api_key
+    updated = await client.patch(
+        f"{API}/bots/{bot_id}",
+        json={"tools": ["calculator"], "api_key": "sk-bot-new-456"},
+        headers=alice["headers"],
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["tools"] == ["calculator"]
+    assert "api_key" not in updated.json()
+
+    async with get_sessionmaker()() as session:
+        stored = await session.get(Bot, bot_id)
+        assert stored.tools == ["calculator"]
+        assert BotService(session, test_settings).decrypt_api_key(stored) == "sk-bot-new-456"
+
+    # 列表/详情均不泄露 key
+    detail = await client.get(f"{API}/bots/{bot_id}", headers=alice["headers"])
+    assert "api_key" not in detail.json()
+    listing = await client.get(f"{API}/bots", headers=alice["headers"])
+    assert "sk-bot" not in str(listing.json())
 
 
 @pytest.mark.integration

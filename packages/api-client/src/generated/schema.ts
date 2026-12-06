@@ -575,7 +575,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** 更新当前用户资料 */
+        patch: operations["update_me_api_v1_me_patch"];
         trace?: never;
     };
     "/api/v1/me/public-key": {
@@ -1155,6 +1156,8 @@ export interface components {
          * @description 创建 Bot（当前用户为 owner，创建时服务端生成 ML-KEM 密钥）。
          */
         BotCreateRequest: {
+            /** Api Key */
+            api_key?: string | null;
             /** Avatar Url */
             avatar_url?: string | null;
             /** Description */
@@ -1189,6 +1192,8 @@ export interface components {
             provider?: string | null;
             /** System Prompt */
             system_prompt?: string | null;
+            /** Tools */
+            tools?: string[] | null;
         };
         /** BotListOut */
         BotListOut: {
@@ -1235,6 +1240,8 @@ export interface components {
             provider?: string | null;
             /** System Prompt */
             system_prompt?: string | null;
+            /** Tools */
+            tools?: string[];
             /**
              * Updated At
              * Format: date-time
@@ -1307,17 +1314,19 @@ export interface components {
             temperature?: number | null;
             /**
              * Tools
-             * @description Bot 本次运行可调用的工具
+             * @description Bot 本次运行可调用的工具名列表
              */
-            tools?: components["schemas"]["AITool"][] | null;
+            tools?: string[] | null;
             /** Trigger Message Id */
             trigger_message_id?: string | null;
         };
         /**
          * BotUpdateRequest
-         * @description 更新 Bot 配置（全部可选；不涉及密钥）。
+         * @description 更新 Bot 配置（全部可选；api_key/tools 单独处理，不落明文）。
          */
         BotUpdateRequest: {
+            /** Api Key */
+            api_key?: string | null;
             /** Avatar Url */
             avatar_url?: string | null;
             /** Description */
@@ -1336,6 +1345,8 @@ export interface components {
             provider?: string | null;
             /** System Prompt */
             system_prompt?: string | null;
+            /** Tools */
+            tools?: string[] | null;
         };
         /**
          * BotUsageOut
@@ -2138,6 +2149,15 @@ export interface components {
              * @default bearer
              */
             token_type: string;
+        };
+        /** UpdateProfileRequest */
+        UpdateProfileRequest: {
+            /** Avatar Url */
+            avatar_url?: string | null;
+            /** Bio */
+            bio?: string | null;
+            /** Display Name */
+            display_name?: string | null;
         };
         /**
          * UpdatePublicKeyRequest
@@ -3763,6 +3783,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserOut"];
+                };
+            };
+        };
+    };
+    update_me_api_v1_me_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateProfileRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

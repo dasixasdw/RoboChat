@@ -12,6 +12,7 @@ from app.api.deps import CurrentUserDep
 from app.core.db import get_session
 from app.modules.users.schemas import (
     PublicKeyOut,
+    UpdateProfileRequest,
     UpdatePublicKeyRequest,
     UserBatchRequest,
     UserOut,
@@ -34,6 +35,15 @@ UserServiceDep = Annotated[UserService, Depends(get_user_service)]
 @router.get("/me", response_model=UserOut, summary="当前登录用户")
 async def get_me(user: CurrentUserDep) -> UserOut:
     return UserOut.model_validate(user)
+
+
+@router.patch("/me", response_model=UserOut, summary="更新当前用户资料")
+async def update_me(
+    payload: UpdateProfileRequest,
+    user: CurrentUserDep,
+    service: UserServiceDep,
+) -> UserOut:
+    return await service.update_profile(user, payload)
 
 
 @router.put(
