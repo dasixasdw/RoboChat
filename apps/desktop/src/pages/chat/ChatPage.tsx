@@ -1161,6 +1161,9 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
             <Button variant="ghost" className="px-3 py-1 text-xs" onClick={() => navigate('/bots')}>
               Bot 管理
             </Button>
+            <Button variant="ghost" className="px-3 py-1 text-xs" onClick={() => navigate('/network')}>
+              网络拓扑
+            </Button>
             <Button variant="ghost" className="px-3 py-1 text-xs" onClick={() => navigate('/settings')}>
               设置
             </Button>

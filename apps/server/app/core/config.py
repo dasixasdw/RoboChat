@@ -169,6 +169,8 @@ class Settings(BaseSettings):
     #: 帧负载达到该字节数时尝试 zlib 压缩（0=禁用）
     tcp_compress_min_bytes: int = Field(default=1024, ge=0, le=1024 * 1024)
     tcp_compress_level: int = Field(default=6, ge=0, le=9)
+    #: TCP 是否由 TLS 终结层（Go sidecar / Caddy）对外提供；只影响可视化展示
+    tcp_tls_terminated: bool = False
 
     # --- 增量同步（M1-SYNC） ---
     #: 同步游标有效期（秒）：超过后 /sync/after 返回 full_resync_required

@@ -10,6 +10,7 @@ import { ChatPage } from '../pages/chat/ChatPage';
 import { AiPage } from '../pages/ai/AiPage';
 import { FilesPage } from '../pages/files/FilesPage';
 import { LoginPage } from '../pages/login/LoginPage';
+import { NetworkPage } from '../pages/network/NetworkPage';
 import { ProfilePage } from '../pages/profile/ProfilePage';
 import { ThemePage } from '../pages/profile/ThemePage';
 import { SettingsPage } from '../pages/settings/SettingsPage';
@@ -65,6 +66,14 @@ export const router = createHashRouter([
     element: (
       <RequireAuth>
         <AiPage />
+      </RequireAuth>
+    ),
+  },
+  {
+    path: '/network',
+    element: (
+      <RequireAuth>
+        <NetworkPage />
       </RequireAuth>
     ),
   },

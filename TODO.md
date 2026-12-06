@@ -885,3 +885,27 @@ ruff / mypy / contracts:check 全通过。
 - M3-USAGE：管理端跨用户查询仍需全局 admin 角色（M3-USAGE-4）。
 - X：SQLite 迁移 CI、main 分支保护、PR 阶段 Rust、依赖审计、Tauri CSP。
 - 工程：仍有 CRLF 文件（与 `.gitattributes` 不符），待单独归一 PR + CI 守卫。
+
+---
+
+## 实现记录 · 2026-12-07（M4-VIZ 网络连接可视化）
+
+对应实验要求「自定义功能」与验收中的连接管理展示，新增**主机—服务器连接拓扑视图**：
+
+**服务端**
+- `Connection` 记录传输类型（ws/tcp）、对端 IP/端口、连接时间、最后活动时间、出入事件数与
+  （TCP 可精确统计的）出入字节数；会话循环每帧更新，`send_json` 更新出站计数。
+- TCP 传输在帧读写处累计字节数；WS 无字节统计（显示为 —）。
+- 新增 `GET /api/v1/network/overview`：服务器节点（版本/端口/TLS/运行时长）+ 按主机 IP 聚合 +
+  逐连接明细；只读快照，连接表仍在进程内（多实例需下沉 Redis）。
+- 启动时记录 `app.state.started_at`，用于运行时长。
+
+**桌面端**
+- 新增「网络拓扑」页（`/network`）：服务器节点卡片、连接/主机/用户统计、SVG 拓扑图
+  （实线 TCP / 虚线 WS，绿=活跃、琥珀=空闲）、连接明细表（用户/传输/对端/时间/事件/字节）。
+- 每 2 秒轮询刷新，支持手动刷新与错误重试；聊天页头部新增「网络拓扑」入口。
+
+**测试**
+- 后端：`test_network_overview.py`（聚合/计数/字节）+ `test_network_overview_api.py`（鉴权/连接可见/断开清空）。
+- 前端：`NetworkPage.test.tsx`（数据渲染/空状态/错误重试）。
+- 全量：后端 299 passed、前端 522 passed、契约无漂移。
