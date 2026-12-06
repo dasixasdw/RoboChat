@@ -21,9 +21,11 @@ export type RuntimeConnectionStatus = 'online' | 'offline' | 'reconnecting';
 
 interface RuntimeState {
   status: RuntimeConnectionStatus;
+  /** 最近一次心跳 RTT（毫秒）；未连接/未测到为 null（网络延迟监测）。 */
+  rttMs: number | null;
 }
 
-export const useRuntimeStore = create<RuntimeState>(() => ({ status: 'offline' }));
+export const useRuntimeStore = create<RuntimeState>(() => ({ status: 'offline', rttMs: null }));
 
 export interface OutboxSenderLike {
   send(item: OutboxMessageInput): Promise<MessageAck>;
@@ -142,7 +144,7 @@ export async function startRuntime(userId: string, deps: RuntimeDeps): Promise<v
   }
 
   socketStatus = 'idle';
-  useRuntimeStore.setState({ status: recomputeStatus() });
+  useRuntimeStore.setState({ status: recomputeStatus(), rttMs: null });
 
   // B 路线：Tauri 壳内走自定义 TCP；浏览器/测试环境保留 WebSocket。
   const useTcp = isTauriRuntime();
@@ -159,10 +161,18 @@ export async function startRuntime(userId: string, deps: RuntimeDeps): Promise<v
         if (!result.handled || event.type === 'message.completed') dispatchServerEvent(event);
       });
     },
+    onRtt: (rttMs) => {
+      if (gen !== generation) return; // 代次保护
+      useRuntimeStore.setState({ rttMs });
+    },
     onStatusChange: (status) => {
       if (gen !== generation) return; // 代次保护
       socketStatus = status;
-      useRuntimeStore.setState({ status: recomputeStatus() });
+      // 断开时清空延迟读数，避免离线仍显示「42ms」
+      useRuntimeStore.setState({
+        status: recomputeStatus(),
+        rttMs: status === 'connected' ? useRuntimeStore.getState().rttMs : null,
+      });
       if (status === 'connected') {
         void runtime?.resume(); // 重连成功：先同步，再冲刷 outbox
       }
@@ -180,7 +190,7 @@ export function stopRuntime(): void {
   outbox = null;
   ownerId = null;
   socketStatus = 'idle';
-  useRuntimeStore.setState({ status: recomputeStatus() });
+  useRuntimeStore.setState({ status: recomputeStatus(), rttMs: null });
 }
 
 /** 把一条已加密的消息入队 outbox。 */

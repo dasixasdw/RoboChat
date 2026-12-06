@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import uuid
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -43,6 +44,8 @@ class FakeWebSocket:
         self.sent: list[dict[str, Any]] = []
         self.accepted = False
         self.closed: tuple[int, str] | None = None
+        #: 与真实 Starlette WebSocket 对齐，供网络可视化记录对端地址
+        self.client = SimpleNamespace(host="127.0.0.1", port=54321)
 
     async def accept(self) -> None:
         self.accepted = True

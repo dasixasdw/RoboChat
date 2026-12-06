@@ -22,6 +22,10 @@ export type MessageOut = Schemas['MessageOut'];
 export type MessagePageOut = Schemas['MessagePageOut'];
 export type MessageSendRequest = Schemas['MessageSendRequest'];
 export type SyncStateOut = Schemas['SyncStateOut'];
+export type NetworkOverviewOut = Schemas['NetworkOverviewOut'];
+export type NetworkConnectionOut = Schemas['NetworkConnectionOut'];
+export type NetworkHostOut = Schemas['NetworkHostOut'];
+export type NetworkServerOut = Schemas['NetworkServerOut'];
 export type SyncAfterOut = Schemas['SyncAfterOut'];
 export type UsageSummaryOut = Schemas['UsageSummaryOut'];
 export type UsageRecordOut = Schemas['UsageRecordOut'];
@@ -472,6 +476,21 @@ export class ApiClient {
       method: 'POST',
       body: { seq },
     });
+  }
+  /**
+   * 撤回消息（仅发送者，服务端限时 120s；owner/admin 可撤他人）。
+   * 成功后服务端清空密文并广播 `message.recalled` 给其他成员。
+   */
+  recallMessage(messageId: string): Promise<MessageOut> {
+    return this.request<MessageOut>(`/api/v1/messages/${messageId}/recall`, {
+      method: 'POST',
+    });
+  }
+
+  // ------------------------------------------------------------ 网络可视化
+  /** 网络拓扑快照：服务器节点 + 主机聚合 + 连接明细（M4-VIZ）。 */
+  getNetworkOverview(): Promise<NetworkOverviewOut> {
+    return this.request<NetworkOverviewOut>('/api/v1/network/overview', { method: 'GET' });
   }
 
   // ------------------------------------------------------------ 增量同步

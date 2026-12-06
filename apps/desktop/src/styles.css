@@ -6,6 +6,13 @@
     'Inter', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
+  /* 主题相关变量：运行时由 applyTheme 覆盖。 */
+  --app-background: #070b14;
+  --app-fg: #e2e8f0;
+  --bubble-own-bg: #4f46e5;
+  --bubble-own-fg: #ffffff;
+  --bubble-received-bg: #1e293b;
+  --bubble-received-fg: #e2e8f0;
 }
 
 html,
@@ -16,8 +23,8 @@ body,
 
 body {
   margin: 0;
-  background-color: #070b14;
-  color: #e2e8f0;
+  background-color: var(--app-background);
+  color: var(--app-fg);
   overflow: hidden;
 }
 
@@ -25,4 +32,20 @@ body {
 * {
   scrollbar-width: thin;
   scrollbar-color: #334155 transparent;
+}
+
+/* 消息气泡：背景 + 前景文字（前景随背景明暗自动适配）。 */
+.bubble-own {
+  background-color: var(--bubble-own-bg);
+  color: var(--bubble-own-fg);
+}
+
+.bubble-received {
+  background-color: var(--bubble-received-bg);
+  color: var(--bubble-received-fg);
+}
+
+/* 应用背景色（侧栏 / 顶部区域 / 聊天主界面共用）。 */
+.app-background {
+  background-color: var(--app-background);
 }

@@ -59,6 +59,10 @@
   - [x] M1-MSG-4 已读：更新 `conversation_members.last_read_seq`，返回会话未读数
   - [x] M1-MSG-5 消息领域事件（`message.created` / `message.read`）供 `realtime` 与 `sync` 消费
   - [x] M1-MSG-6 测试：seq 连续无空洞、幂等、分页边界、未成员 403
+  - [x] M1-MSG-7 撤回实时可见（2026-12-06）：服务端新增 `message.recalled` WS 事件
+        （撤回不产生新 seq，`/sync/after` 补不到，必须主动广播）；客户端收到后把本地缓存改成
+        `status=recalled` 并显示「[消息已撤回]」；消息气泡新增撤回入口（自己、120s 内）；
+        新增 2 个 WS 集成用例 + 客户端应用撤回用例
 - **验收**：重复 `client_msg_id` 只入库一次；同一会话 `seq` 连续唯一；分页不重不漏。
 
 ### M1-RT · realtime 业务事件（✅ 已完成）
@@ -143,6 +147,10 @@
   - [x] M1-UI-4 本地缓存：`client-core` 缓存 + 冷启动先渲染本地历史，再 `/sync/state` + `/sync/after` 增量
   - [x] M1-UI-5 401 自动刷新：access token 过期时静默续期并重放请求（含登录失效提示）
   - [x] M1-UI-6 连接状态：在线/离线/重连中提示；断线发送进 outbox，恢复后按序补发
+  - [x] M1-UI-6b 网络延迟监测（2026-12-06）：心跳 `ping` 带 nonce、`pong` 回显后算 RTT
+        （最近 5 次滑动平均），连接徽标显示 `在线 · 42ms` 并按阈值配色（<100 绿 / <300 琥珀 / ≥300 红）；
+        60s 无 pong 触发看门狗主动断开重连（半开连接自愈），与 `docs/protocol.md` 的描述对齐
+  - [x] M1-UI-6c 已读回执展示（2026-12-06）：消费 `receipt.read`，只给「我最新一条」消息标「已读」
   - [x] M1-UI-7 联系人/新建会话：用户搜索 → 创建单聊；支持输入用户 ID 兜底
   - [x] M1-UI-8 加密设置 / 算法切换：密钥初始化、公钥上报、成员公钥拉取、ML-KEM/PolarLAC 切换
   - [x] M1-UI-9 组件测试（vitest + testing-library）：消息去重、发送状态、缓存、真实 ML-KEM/PolarLAC、算法切换
@@ -877,3 +885,27 @@ ruff / mypy / contracts:check 全通过。
 - M3-USAGE：管理端跨用户查询仍需全局 admin 角色（M3-USAGE-4）。
 - X：SQLite 迁移 CI、main 分支保护、PR 阶段 Rust、依赖审计、Tauri CSP。
 - 工程：仍有 CRLF 文件（与 `.gitattributes` 不符），待单独归一 PR + CI 守卫。
+
+---
+
+## 实现记录 · 2026-12-07（M4-VIZ 网络连接可视化）
+
+对应实验要求「自定义功能」与验收中的连接管理展示，新增**主机—服务器连接拓扑视图**：
+
+**服务端**
+- `Connection` 记录传输类型（ws/tcp）、对端 IP/端口、连接时间、最后活动时间、出入事件数与
+  （TCP 可精确统计的）出入字节数；会话循环每帧更新，`send_json` 更新出站计数。
+- TCP 传输在帧读写处累计字节数；WS 无字节统计（显示为 —）。
+- 新增 `GET /api/v1/network/overview`：服务器节点（版本/端口/TLS/运行时长）+ 按主机 IP 聚合 +
+  逐连接明细；只读快照，连接表仍在进程内（多实例需下沉 Redis）。
+- 启动时记录 `app.state.started_at`，用于运行时长。
+
+**桌面端**
+- 新增「网络拓扑」页（`/network`）：服务器节点卡片、连接/主机/用户统计、SVG 拓扑图
+  （实线 TCP / 虚线 WS，绿=活跃、琥珀=空闲）、连接明细表（用户/传输/对端/时间/事件/字节）。
+- 每 2 秒轮询刷新，支持手动刷新与错误重试；聊天页头部新增「网络拓扑」入口。
+
+**测试**
+- 后端：`test_network_overview.py`（聚合/计数/字节）+ `test_network_overview_api.py`（鉴权/连接可见/断开清空）。
+- 前端：`NetworkPage.test.tsx`（数据渲染/空状态/错误重试）。
+- 全量：后端 299 passed、前端 522 passed、契约无漂移。

@@ -12,6 +12,10 @@ export interface MessageListProps {
   currentUserId: string;
   /** 重试回调，透传给消息气泡 */
   onRetry?: (message: ChatMessage) => void;
+  /** 撤回回调，透传给消息气泡（仅自己、限时内的消息会显示入口） */
+  onRecall?: (message: ChatMessage) => void;
+  /** 对方已读到的 seq（已读回执），用于给「我最新那条」标「已读」 */
+  peerReadSeq?: number;
   /** 下载文件，透传给消息气泡 */
   onDownloadFile?: (message: ChatMessage) => void;
   /** 滚动到顶部时触发加载更早历史消息 */
@@ -47,6 +51,8 @@ export function MessageList({
   messages,
   currentUserId,
   onRetry,
+  onRecall,
+  peerReadSeq = 0,
   onDownloadFile,
   onLoadOlder,
   loadingOlder = false,
@@ -59,6 +65,17 @@ export function MessageList({
     () => dedupeByIdAndClientMsgId(sortBySeq(messages)),
     [messages],
   );
+
+  // 我发出的最后一条：只有它会展示「已读」，避免每条自己的消息都挂标记
+  const lastOwnSeq = useMemo(() => {
+    let max = 0;
+    for (const message of displayMessages) {
+      if (message.sender_id === currentUserId && typeof message.seq === 'number') {
+        max = Math.max(max, message.seq);
+      }
+    }
+    return max;
+  }, [displayMessages, currentUserId]);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const stickToBottomRef = useRef(true);
@@ -135,6 +152,12 @@ export function MessageList({
           message={message}
           isMine={message.sender_id === currentUserId}
           onRetry={onRetry}
+          onRecall={onRecall}
+          readByPeer={
+            message.sender_id === currentUserId &&
+            message.seq === lastOwnSeq &&
+            peerReadSeq >= (message.seq ?? 0)
+          }
           onDownloadFile={onDownloadFile}
         />
       ))}

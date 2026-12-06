@@ -1589,6 +1589,91 @@
       "title": "MessageReadData",
       "type": "object"
     },
+    "MessageRecalledData": {
+      "description": "撤回通知（M1-MSG：撤回即时可见）。\n\n只带定位信息与最终状态，**不带正文**：撤回后正文已清空，客户端只需把本地\n对应消息改成 `status=recalled` 并停止展示内容即可，避免为了状态变更重传密文。",
+      "properties": {
+        "conversation_id": {
+          "format": "uuid",
+          "title": "Conversation Id",
+          "type": "string"
+        },
+        "message_id": {
+          "format": "uuid",
+          "title": "Message Id",
+          "type": "string"
+        },
+        "seq": {
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "status": {
+          "const": "recalled",
+          "default": "recalled",
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message_id",
+        "conversation_id",
+        "seq"
+      ],
+      "title": "MessageRecalledData",
+      "type": "object"
+    },
+    "MessageRecalledServerEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/MessageRecalledData"
+        },
+        "id": {
+          "description": "事件 ID（ULID/UUID）",
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "reply_to": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "服务端下行时回指客户端事件 id",
+          "title": "Reply To"
+        },
+        "ts": {
+          "description": "发送方毫秒时间戳（仅观测，排序用 seq）",
+          "title": "Ts",
+          "type": "integer"
+        },
+        "type": {
+          "const": "message.recalled",
+          "default": "message.recalled",
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "description": "协议版本（当前 1）",
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "data"
+      ],
+      "title": "MessageRecalledServerEvent",
+      "type": "object"
+    },
     "MessageSendClientEvent": {
       "additionalProperties": false,
       "properties": {
@@ -2603,6 +2688,7 @@
       "message.delta": "#/$defs/MessageDeltaServerEvent",
       "message.failed": "#/$defs/MessageFailedServerEvent",
       "message.read": "#/$defs/MessageReadClientEvent",
+      "message.recalled": "#/$defs/MessageRecalledServerEvent",
       "message.send": "#/$defs/MessageSendClientEvent",
       "message.updated": "#/$defs/MessageUpdatedServerEvent",
       "notification.unread": "#/$defs/NotificationUnreadServerEvent",
@@ -2656,6 +2742,9 @@
     },
     {
       "$ref": "#/$defs/MessageUpdatedServerEvent"
+    },
+    {
+      "$ref": "#/$defs/MessageRecalledServerEvent"
     },
     {
       "$ref": "#/$defs/MessageDeltaServerEvent"

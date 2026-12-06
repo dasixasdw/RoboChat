@@ -345,3 +345,99 @@ describe('ChatPage 未读语义（未读 = 没打开窗口看到）', () => {
     hasFocus.mockRestore();
   });
 });
+
+describe('ChatPage 主区域三种状态（未选中 / 空会话 / 有消息）', () => {
+  it('未选中会话：显示空状态，隐藏整个输入区', () => {
+    render(<ChatPage />);
+
+    // 主聊天区域显示「暂无会话」空状态
+    expect(screen.getByText('暂无会话，选择一个会话开始聊天')).toBeTruthy();
+    // 输入区（附件按钮 / 输入框 / 字数统计 / 发送按钮）整体隐藏
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: '发送' })).toBeNull();
+    expect(screen.queryByLabelText('添加文件')).toBeNull();
+    expect(screen.queryByText('0 / 2000')).toBeNull();
+  });
+
+  it('选中会话但无消息：显示空消息状态，正常显示输入区', async () => {
+    hoisted.syncState.mockResolvedValue(syncStateOut([conversationOut({ id: 'c2', type: 'group' })]));
+    hoisted.syncAfter.mockResolvedValue(syncAfterOut());
+    render(<ChatPage />);
+
+    fireEvent.click(await screen.findByText('群聊'));
+
+    expect(await screen.findByText('暂无消息，发送第一条消息开始聊天吧')).toBeTruthy();
+    expect(screen.getByRole('textbox')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '发送' })).toBeTruthy();
+    expect(screen.getByLabelText('添加文件')).toBeTruthy();
+  });
+
+  it('选中会话且有消息：显示消息，正常显示输入区', async () => {
+    hoisted.storageMap.set(CACHE_KEY, cachedClientState());
+    render(<ChatPage />);
+
+    fireEvent.click(await screen.findByText('单聊'));
+
+    expect(await screen.findByText('[加密消息]')).toBeTruthy();
+    expect(screen.getByRole('textbox')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '发送' })).toBeTruthy();
+  });
+});
+
+describe('ChatPage 顶部会话信息', () => {
+  it('未选中会话时显示默认标题与版本副标题', () => {
+    render(<ChatPage />);
+
+    expect(screen.getByRole('heading', { name: '聊天主界面' })).toBeTruthy();
+    expect(screen.getByText('web · v…')).toBeTruthy();
+    // 未选中时不显示会话属性副标题
+    expect(screen.queryByText('单聊会话')).toBeNull();
+    expect(screen.queryByText('群聊会话')).toBeNull();
+  });
+
+  it('选中单聊会话时标题显示会话名、副标题显示「单聊会话」', async () => {
+    hoisted.storageMap.set(CACHE_KEY, cachedClientState());
+    render(<ChatPage />);
+
+    fireEvent.click(await screen.findByText('单聊'));
+
+    expect(await screen.findByRole('heading', { name: '单聊' })).toBeTruthy();
+    expect(screen.getByText('单聊会话')).toBeTruthy();
+    // 默认标题与版本副标题被替换
+    expect(screen.queryByRole('heading', { name: '聊天主界面' })).toBeNull();
+    expect(screen.queryByText('web · v…')).toBeNull();
+  });
+
+  it('选中群聊会话时标题显示会话名、副标题显示「群聊会话」并出现群操作按钮', async () => {
+    hoisted.syncState.mockResolvedValue(syncStateOut([conversationOut({ id: 'c2', type: 'group' })]));
+    hoisted.syncAfter.mockResolvedValue(syncAfterOut());
+    render(<ChatPage />);
+
+    fireEvent.click(await screen.findByText('群聊'));
+
+    expect(await screen.findByRole('heading', { name: '群聊' })).toBeTruthy();
+    expect(screen.getByText('群聊会话')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: '聊天主界面' })).toBeNull();
+    // 群聊专属操作按钮（Bot / 成员）保留
+    expect(screen.getByRole('button', { name: 'Bot' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '成员' })).toBeTruthy();
+  });
+
+  it('切换会话时顶部标题同步更新', async () => {
+    hoisted.syncState.mockResolvedValue(
+      syncStateOut([
+        conversationOut({ id: 'c2', type: 'group', title: '群A' }),
+        conversationOut({ id: 'c3', type: 'group', title: '群B' }),
+      ]),
+    );
+    hoisted.syncAfter.mockResolvedValue(syncAfterOut());
+    render(<ChatPage />);
+
+    fireEvent.click(await screen.findByText('群A'));
+    expect(await screen.findByRole('heading', { name: '群A' })).toBeTruthy();
+
+    fireEvent.click(screen.getByText('群B'));
+    expect(await screen.findByRole('heading', { name: '群B' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: '群A' })).toBeNull();
+  });
+});

@@ -44,8 +44,10 @@ from app.modules.conversations import (
 from app.modules.messages import (
     EVENT_MESSAGE_CREATED,
     EVENT_MESSAGE_READ,
+    EVENT_MESSAGE_RECALLED,
     MessageCreatedPayload,
     MessageReadPayload,
+    MessageRecalledPayload,
 )
 from app.modules.presence import EVENT_PRESENCE_UPDATE, PresenceUpdatePayload
 from app.modules.realtime.manager import get_connection_manager
@@ -62,6 +64,7 @@ from app.modules.realtime.protocol import (
     message_created_event,
     message_delta_event,
     message_failed_event,
+    message_recalled_event,
     notification_unread_event,
     presence_update_event,
     receipt_read_event,
@@ -117,6 +120,34 @@ async def _on_message_created(event: DomainEvent) -> None:
             member_id,
             dump(notification_unread_event(conversation_id=payload.conversation_id, unread=unread)),
         )
+
+
+async def _on_message_recalled(event: DomainEvent) -> None:
+    """消息撤回 → 通知其他成员立即把气泡改成「已撤回」。
+
+    撤回不产生新 seq，`/sync/after` 补不到；不推这条事件的话，对方会一直看到原文。
+    事件里不带正文（服务端已清空密文），客户端按 `seq` 定位本地消息即可。
+    """
+    payload = event.payload
+    if not isinstance(payload, MessageRecalledPayload):
+        return
+
+    payload_data = dump(
+        message_recalled_event(
+            message_id=payload.message_id,
+            conversation_id=payload.conversation_id,
+            seq=payload.seq,
+        )
+    )
+    delivered = await get_connection_manager().send_to_users(payload.recipient_ids, payload_data)
+    logger.info(
+        "ws_message_recalled_delivered",
+        conversation_id=str(payload.conversation_id),
+        message_id=str(payload.message_id),
+        seq=payload.seq,
+        recipients=len(payload.recipient_ids),
+        delivered=delivered,
+    )
 
 
 async def _on_message_read(event: DomainEvent) -> None:
@@ -339,6 +370,7 @@ def register_event_handlers() -> None:
     bus = get_event_bus()
     bus.subscribe(EVENT_MESSAGE_CREATED, _on_message_created)
     bus.subscribe(EVENT_MESSAGE_READ, _on_message_read)
+    bus.subscribe(EVENT_MESSAGE_RECALLED, _on_message_recalled)
     bus.subscribe(EVENT_AI_DELTA, _on_ai_delta)
     bus.subscribe(EVENT_AI_FINALIZE_REQUIRED, _on_ai_finalize_required)
     bus.subscribe(EVENT_AI_FAILED, _on_ai_failed)
@@ -355,6 +387,7 @@ def unregister_event_handlers() -> None:
     bus = get_event_bus()
     bus.unsubscribe(EVENT_MESSAGE_CREATED, _on_message_created)
     bus.unsubscribe(EVENT_MESSAGE_READ, _on_message_read)
+    bus.unsubscribe(EVENT_MESSAGE_RECALLED, _on_message_recalled)
     bus.unsubscribe(EVENT_AI_DELTA, _on_ai_delta)
     bus.unsubscribe(EVENT_AI_FINALIZE_REQUIRED, _on_ai_finalize_required)
     bus.unsubscribe(EVENT_AI_FAILED, _on_ai_failed)

@@ -33,6 +33,19 @@ class Connection:
     event_marks: deque[float] = field(default_factory=lambda: deque(maxlen=256), repr=False)
     #: 单条发送超时；超时的慢消费者会被断开，避免阻塞广播
     send_timeout_seconds: float = 5.0
+    # ---------------- 网络可视化元数据（M4-VIZ） ----------------
+    #: 传输类型：ws / tcp
+    transport_kind: str = "ws"
+    peer_ip: str | None = None
+    peer_port: int | None = None
+    display_name: str | None = None
+    connected_at: float = field(default_factory=time.time)
+    last_seen_at: float = field(default_factory=time.time)
+    events_in: int = 0
+    events_out: int = 0
+    #: 字节计数（只有 TCP 传输能精确统计；WS 为 None）
+    bytes_in: int | None = None
+    bytes_out: int | None = None
     _send_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
 
     async def send_json(self, payload: dict[str, Any]) -> None:
@@ -41,6 +54,27 @@ class Connection:
             await asyncio.wait_for(
                 self.transport.send_json(payload), timeout=self.send_timeout_seconds
             )
+        self.events_out += 1
+        self.last_seen_at = time.time()
+        self._sync_transport_bytes()
+
+    def record_inbound(self) -> None:
+        """会话循环收到一帧：更新活动时间与计数（供网络可视化）。"""
+        self.events_in += 1
+        self.last_seen_at = time.time()
+        self._sync_transport_bytes()
+
+    def refresh_metrics(self) -> None:
+        """只读刷新：把传输层字节计数同步到连接元数据（可视化快照用）。"""
+        self._sync_transport_bytes()
+
+    def _sync_transport_bytes(self) -> None:
+        inbound = getattr(self.transport, "bytes_in", None)
+        if isinstance(inbound, int):
+            self.bytes_in = inbound
+        outbound = getattr(self.transport, "bytes_out", None)
+        if isinstance(outbound, int):
+            self.bytes_out = outbound
 
     def allow_event(self, *, limit_per_second: int, now: float | None = None) -> bool:
         """滑动窗口入站限流：返回 False 表示本帧应被拒绝。"""
@@ -143,6 +177,10 @@ class ConnectionManager:
     @property
     def connection_count(self) -> int:
         return sum(len(items) for items in self._connections.values())
+
+    def connections(self) -> list[Connection]:
+        """当前全部活动连接（只读快照，供网络可视化）。"""
+        return [connection for items in self._connections.values() for connection in items]
 
     def clear(self) -> None:
         self._connections.clear()

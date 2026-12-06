@@ -62,3 +62,7 @@ class MessageRecalledPayload(BaseModel):
     conversation_id: uuid.UUID
     seq: int
     sender_id: uuid.UUID
+    #: 需要收到撤回通知的成员（不含操作者本人），由 realtime 直接推送 WS 事件。
+    #: 撤回不产生新 seq，如果只靠 `/sync/after` 增量，其他成员永远看不到撤回；
+    #: 所以这里必须主动广播（客户端收到后立即把气泡改成「已撤回」并清空正文）。
+    recipient_ids: list[uuid.UUID] = Field(default_factory=list)

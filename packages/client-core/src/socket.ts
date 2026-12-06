@@ -47,6 +47,10 @@ export interface ChatSocketOptions {
   };
   /** 心跳间隔，默认 25s */
   heartbeatIntervalMs?: number;
+  /** 连续多久没收到 pong 视为断线并重连，默认 60s；0 表示关闭看门狗 */
+  pongTimeoutMs?: number;
+  /** RTT 变化回调（毫秒，最近 5 次滑动平均）；用于网络延迟监测 UI */
+  onRtt?: (rttMs: number) => void;
   /** 握手超时，默认 8s */
   handshakeTimeoutMs?: number;
 }
@@ -60,6 +64,14 @@ export class ChatSocket {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private handshakeTimer: ReturnType<typeof setTimeout> | null = null;
+  /** 心跳看门狗：长时间没有 pong 就主动断开重连（半开连接自愈）。 */
+  private pongWatchdogTimer: ReturnType<typeof setInterval> | null = null;
+  /** 已发出但还没回来的 ping：nonce → 发送时间（用于算 RTT）。 */
+  private readonly pendingPings = new Map<string, number>();
+  /** 最近若干次 RTT 采样（毫秒）。 */
+  private readonly rttSamples: number[] = [];
+  private lastRttMs: number | null = null;
+  private lastPongAt = 0;
 
   constructor(options: ChatSocketOptions) {
     this.options = options;
@@ -71,6 +83,11 @@ export class ChatSocket {
 
   get isOpen(): boolean {
     return this.status === 'connected';
+  }
+
+  /** 最近一次 RTT（毫秒，5 次滑动平均）；未测到返回 null。 */
+  get currentRttMs(): number | null {
+    return this.lastRttMs;
   }
 
   async connect(): Promise<void> {
@@ -184,6 +201,19 @@ export class ChatSocket {
       return;
     }
 
+    // 心跳回包：记录存活时间 + 计算 RTT（网络延迟监测），仍透传给上层（不改变既有行为）。
+    if (envelope.type === 'pong') {
+      this.lastPongAt = Date.now();
+      const nonce = (envelope.data as { nonce?: string } | undefined)?.nonce;
+      if (typeof nonce === 'string') {
+        const sentAt = this.pendingPings.get(nonce);
+        if (sentAt !== undefined) {
+          this.pendingPings.delete(nonce);
+          this.recordRtt(Date.now() - sentAt);
+        }
+      }
+    }
+
     // 握手阶段的错误：交给上层展示并停止自动重连（如 token 失效）
     if (this.status === 'authenticating' && envelope.type === 'error') {
       const data = envelope.data as { code?: string } | undefined;
@@ -202,9 +232,52 @@ export class ChatSocket {
   private startHeartbeat(): void {
     this.clearHeartbeatTimer();
     const interval = this.options.heartbeatIntervalMs ?? 25_000;
-    this.heartbeatTimer = setInterval(() => {
-      this.send({ type: 'ping', data: {} });
-    }, interval);
+    const sendPing = (): void => {
+      const nonce = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+      this.pendingPings.set(nonce, Date.now());
+      // 防止长时间无回包时 Map 无限增长
+      if (this.pendingPings.size > 32) {
+        const oldest = this.pendingPings.keys().next().value;
+        if (oldest !== undefined) this.pendingPings.delete(oldest);
+      }
+      this.send({ type: 'ping', data: { nonce } });
+    };
+    this.lastPongAt = Date.now();
+    this.heartbeatTimer = setInterval(sendPing, interval);
+    // 连接建立后立即探活一次，尽快拿到首个 RTT（不必等 25s）
+    sendPing();
+    this.startPongWatchdog();
+  }
+
+  /**
+   * 心跳看门狗：超过 `pongTimeoutMs` 没收到 pong → 认为连接已半开（Wi-Fi 切换、代理挂死等），
+   * 主动关闭以触发 `onclose` → 自动重连。与 docs/protocol.md §2「60s 无 pong 视为断线」对齐。
+   */
+  private startPongWatchdog(): void {
+    this.clearPongWatchdog();
+    const timeout = this.options.pongTimeoutMs ?? 60_000;
+    if (timeout <= 0) return;
+    const tick = Math.max(1000, Math.min(5_000, Math.floor(timeout / 4)));
+    this.pongWatchdogTimer = setInterval(() => {
+      if (Date.now() - this.lastPongAt <= timeout) return;
+      this.options.onError?.(new Error('心跳超时：长时间未收到 pong，主动重连'));
+      this.lastPongAt = Date.now();
+      const socket = this.socket;
+      this.socket = null;
+      this.clearTimers();
+      socket?.close(4000, 'heartbeat timeout');
+    }, tick);
+  }
+
+  private recordRtt(rttMs: number): void {
+    if (!Number.isFinite(rttMs) || rttMs < 0) return;
+    this.rttSamples.push(rttMs);
+    while (this.rttSamples.length > 5) this.rttSamples.shift();
+    const average = Math.round(
+      this.rttSamples.reduce((total, sample) => total + sample, 0) / this.rttSamples.length,
+    );
+    this.lastRttMs = average;
+    this.options.onRtt?.(average);
   }
 
   private scheduleReconnect(): void {
@@ -239,9 +312,17 @@ export class ChatSocket {
     }
   }
 
+  private clearPongWatchdog(): void {
+    if (this.pongWatchdogTimer !== null) {
+      clearInterval(this.pongWatchdogTimer);
+      this.pongWatchdogTimer = null;
+    }
+  }
+
   private clearTimers(): void {
     this.clearHandshakeTimer();
     this.clearHeartbeatTimer();
+    this.clearPongWatchdog();
     if (this.reconnectTimer !== null) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;

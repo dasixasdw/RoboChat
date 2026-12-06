@@ -162,7 +162,7 @@ export function AiPage() {
   }
 
   return (
-    <div className="h-full overflow-y-auto bg-[radial-gradient(circle_at_65%_10%,_#17213a_0%,_#070b14_52%)]">
+    <div className="h-full overflow-y-auto app-background">
       <div className="mx-auto flex min-h-full w-full max-w-4xl flex-col px-5 py-5">
         <header className="mb-4 flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-900/70 px-5 py-4 backdrop-blur">
           <div>

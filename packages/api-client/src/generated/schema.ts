@@ -613,6 +613,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/network/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 网络拓扑与连接状况快照（主机—服务器连接可视化） */
+        get: operations["network_overview_api_v1_network_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notifications/summary": {
         parameters: {
             query?: never;
@@ -1913,6 +1930,135 @@ export interface components {
              * @description 引用回复的消息 ID
              */
             reply_to_message_id?: string | null;
+        };
+        /**
+         * NetworkConnectionOut
+         * @description 一条实时连接（WS 或 TCP）。
+         */
+        NetworkConnectionOut: {
+            /**
+             * Bytes In
+             * @description 入站字节数（TCP 可统计，WS 为空）
+             */
+            bytes_in?: number | null;
+            /**
+             * Bytes Out
+             * @description 出站字节数（TCP 可统计，WS 为空）
+             */
+            bytes_out?: number | null;
+            /**
+             * Connected At
+             * Format: date-time
+             */
+            connected_at: string;
+            /** Connection Id */
+            connection_id: string;
+            /** Display Name */
+            display_name?: string | null;
+            /** Events In */
+            events_in: number;
+            /** Events Out */
+            events_out: number;
+            /**
+             * Last Seen At
+             * Format: date-time
+             */
+            last_seen_at: string;
+            /** Peer Ip */
+            peer_ip?: string | null;
+            /** Peer Port */
+            peer_port?: number | null;
+            /**
+             * Transport
+             * @enum {string}
+             */
+            transport: "ws" | "tcp";
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+        };
+        /**
+         * NetworkHostOut
+         * @description 按主机（客户端 IP）聚合的连接状况。
+         */
+        NetworkHostOut: {
+            /** Connections */
+            connections: number;
+            /**
+             * Last Seen At
+             * Format: date-time
+             */
+            last_seen_at: string;
+            /** Peer Ip */
+            peer_ip: string;
+            /** Transports */
+            transports: ("ws" | "tcp")[];
+            /** Users */
+            users: string[];
+        };
+        /**
+         * NetworkOverviewOut
+         * @description 网络拓扑快照：服务器节点 + 主机聚合 + 连接明细。
+         */
+        NetworkOverviewOut: {
+            /** Connections */
+            connections: components["schemas"]["NetworkConnectionOut"][];
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /** Hosts */
+            hosts: components["schemas"]["NetworkHostOut"][];
+            server: components["schemas"]["NetworkServerOut"];
+            /** Tcp Connections */
+            tcp_connections: number;
+            /** Total Connections */
+            total_connections: number;
+            /** Total Hosts */
+            total_hosts: number;
+            /** Total Users */
+            total_users: number;
+            /** Ws Connections */
+            ws_connections: number;
+        };
+        /**
+         * NetworkServerOut
+         * @description 服务端节点信息（HTTP + TCP 监听与运行时长）。
+         */
+        NetworkServerOut: {
+            /** Environment */
+            environment: string;
+            /**
+             * Http Port
+             * @description HTTP API 端口（未知时为空）
+             */
+            http_port?: number | null;
+            /** Name */
+            name: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Tcp Enabled */
+            tcp_enabled: boolean;
+            /** Tcp Host */
+            tcp_host: string;
+            /** Tcp Port */
+            tcp_port: number;
+            /**
+             * Tcp Tls
+             * @description TCP 是否由 TLS 终结层（sidecar/Caddy）对外提供
+             * @default false
+             */
+            tcp_tls: boolean;
+            /** Uptime Seconds */
+            uptime_seconds: number;
+            /** Version */
+            version: string;
         };
         /**
          * NotificationSummaryOut
@@ -3881,6 +4027,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    network_overview_api_v1_network_overview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkOverviewOut"];
                 };
             };
         };

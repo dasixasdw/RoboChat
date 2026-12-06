@@ -1,6 +1,7 @@
 import { formatDateTime } from '@robochat/shared';
 
 import { formatFileSize } from '../../files/chatFile';
+import { isWithinRecallWindow } from './recallWindow';
 import { BotBadge, SenderAvatar } from './SenderAvatar';
 import type { ChatMessage, MessageSendState } from './types';
 
@@ -10,6 +11,10 @@ export interface MessageBubbleProps {
   isMine: boolean;
   /** 重试回调（仅自己的 failed 消息触发；文件消息不可重试） */
   onRetry?: (message: ChatMessage) => void;
+  /** 撤回回调（仅自己已发送且未超时的消息） */
+  onRecall?: (message: ChatMessage) => void;
+  /** 对方已读到我发的这条（已读回执展示；只有「我最新的那条」会标） */
+  readByPeer?: boolean;
   /** 下载文件（仅文件消息） */
   onDownloadFile?: (message: ChatMessage) => void;
 }
@@ -21,11 +26,14 @@ const SEND_STATE_LABEL: Record<MessageSendState, string | null> = {
   failed: '发送失败',
 };
 
+
 /** 单条聊天消息气泡。 */
 export function MessageBubble({
   message,
   isMine,
   onRetry,
+  onRecall,
+  readByPeer = false,
   onDownloadFile,
 }: MessageBubbleProps) {
   const statusLabel = SEND_STATE_LABEL[message.send_state];
@@ -42,6 +50,12 @@ export function MessageBubble({
     senderName.length > 0 ||
     (message.sender_avatar_url != null && message.sender_avatar_url.length > 0);
   const showSender = !isMine && hasIdentity;
+  const canRecall =
+    isMine &&
+    onRecall !== undefined &&
+    message.send_state === 'sent' &&
+    message.status !== 'recalled' &&
+    isWithinRecallWindow(message.created_at);
 
   return (
     <div className={`flex items-start gap-2 ${isMine ? 'justify-end' : 'justify-start'}`}>
@@ -57,7 +71,7 @@ export function MessageBubble({
         ) : null}
         <div
           className={`rounded-2xl px-3 py-2 ${
-            isMine ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-100'
+            isMine ? 'bubble-own' : 'bubble-received'
           } ${isFailed ? 'border border-red-500/40' : ''}`}
         >
           {isFile ? (
@@ -73,7 +87,7 @@ export function MessageBubble({
                 <button
                   type="button"
                   onClick={() => onDownloadFile(message)}
-                  className="ml-2 shrink-0 rounded-md border border-white/30 px-2 py-1 text-[11px] transition hover:border-white/60"
+                  className="ml-2 shrink-0 rounded-md border border-current/30 px-2 py-1 text-[11px] transition hover:border-current/60"
                 >
                   下载
                 </button>
@@ -84,11 +98,7 @@ export function MessageBubble({
               {message.content.trim().length === 0 ? '（空消息）' : message.content}
             </p>
           )}
-          <div
-            className={`mt-1 flex items-center gap-1.5 text-[11px] ${
-              isMine ? 'text-indigo-200/80' : 'text-slate-400'
-            }`}
-          >
+          <div className="mt-1 flex items-center gap-1.5 text-[11px] opacity-80">
             {statusLabel !== null ? (
               <span className={isFailed ? 'font-medium text-red-300' : undefined}>{statusLabel}</span>
             ) : null}
@@ -101,6 +111,16 @@ export function MessageBubble({
                 重试
               </button>
             ) : null}
+            {canRecall ? (
+              <button
+                type="button"
+                onClick={() => onRecall?.(message)}
+                className="text-indigo-200/80 underline-offset-2 hover:underline"
+              >
+                撤回
+              </button>
+            ) : null}
+            {isMine && readByPeer ? <span className="text-indigo-200/80">已读</span> : null}
             {isInterrupted ? <span className="text-amber-300">已中断</span> : null}
             <span>{formatDateTime(message.created_at)}</span>
           </div>

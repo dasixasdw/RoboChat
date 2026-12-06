@@ -2481,6 +2481,297 @@
         "title": "MessageSendRequest",
         "type": "object"
       },
+      "NetworkConnectionOut": {
+        "description": "一条实时连接（WS 或 TCP）。",
+        "properties": {
+          "bytes_in": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "入站字节数（TCP 可统计，WS 为空）",
+            "title": "Bytes In"
+          },
+          "bytes_out": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "出站字节数（TCP 可统计，WS 为空）",
+            "title": "Bytes Out"
+          },
+          "connected_at": {
+            "format": "date-time",
+            "title": "Connected At",
+            "type": "string"
+          },
+          "connection_id": {
+            "title": "Connection Id",
+            "type": "string"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "events_in": {
+            "minimum": 0.0,
+            "title": "Events In",
+            "type": "integer"
+          },
+          "events_out": {
+            "minimum": 0.0,
+            "title": "Events Out",
+            "type": "integer"
+          },
+          "last_seen_at": {
+            "format": "date-time",
+            "title": "Last Seen At",
+            "type": "string"
+          },
+          "peer_ip": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peer Ip"
+          },
+          "peer_port": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peer Port"
+          },
+          "transport": {
+            "enum": [
+              "ws",
+              "tcp"
+            ],
+            "title": "Transport",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connection_id",
+          "user_id",
+          "transport",
+          "connected_at",
+          "last_seen_at",
+          "events_in",
+          "events_out"
+        ],
+        "title": "NetworkConnectionOut",
+        "type": "object"
+      },
+      "NetworkHostOut": {
+        "description": "按主机（客户端 IP）聚合的连接状况。",
+        "properties": {
+          "connections": {
+            "minimum": 1.0,
+            "title": "Connections",
+            "type": "integer"
+          },
+          "last_seen_at": {
+            "format": "date-time",
+            "title": "Last Seen At",
+            "type": "string"
+          },
+          "peer_ip": {
+            "title": "Peer Ip",
+            "type": "string"
+          },
+          "transports": {
+            "items": {
+              "enum": [
+                "ws",
+                "tcp"
+              ],
+              "type": "string"
+            },
+            "title": "Transports",
+            "type": "array"
+          },
+          "users": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Users",
+            "type": "array"
+          }
+        },
+        "required": [
+          "peer_ip",
+          "connections",
+          "users",
+          "transports",
+          "last_seen_at"
+        ],
+        "title": "NetworkHostOut",
+        "type": "object"
+      },
+      "NetworkOverviewOut": {
+        "description": "网络拓扑快照：服务器节点 + 主机聚合 + 连接明细。",
+        "properties": {
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/NetworkConnectionOut"
+            },
+            "title": "Connections",
+            "type": "array"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "hosts": {
+            "items": {
+              "$ref": "#/components/schemas/NetworkHostOut"
+            },
+            "title": "Hosts",
+            "type": "array"
+          },
+          "server": {
+            "$ref": "#/components/schemas/NetworkServerOut"
+          },
+          "tcp_connections": {
+            "minimum": 0.0,
+            "title": "Tcp Connections",
+            "type": "integer"
+          },
+          "total_connections": {
+            "minimum": 0.0,
+            "title": "Total Connections",
+            "type": "integer"
+          },
+          "total_hosts": {
+            "minimum": 0.0,
+            "title": "Total Hosts",
+            "type": "integer"
+          },
+          "total_users": {
+            "minimum": 0.0,
+            "title": "Total Users",
+            "type": "integer"
+          },
+          "ws_connections": {
+            "minimum": 0.0,
+            "title": "Ws Connections",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "server",
+          "hosts",
+          "connections",
+          "total_connections",
+          "total_hosts",
+          "total_users",
+          "ws_connections",
+          "tcp_connections",
+          "generated_at"
+        ],
+        "title": "NetworkOverviewOut",
+        "type": "object"
+      },
+      "NetworkServerOut": {
+        "description": "服务端节点信息（HTTP + TCP 监听与运行时长）。",
+        "properties": {
+          "environment": {
+            "title": "Environment",
+            "type": "string"
+          },
+          "http_port": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "HTTP API 端口（未知时为空）",
+            "title": "Http Port"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "tcp_enabled": {
+            "title": "Tcp Enabled",
+            "type": "boolean"
+          },
+          "tcp_host": {
+            "title": "Tcp Host",
+            "type": "string"
+          },
+          "tcp_port": {
+            "title": "Tcp Port",
+            "type": "integer"
+          },
+          "tcp_tls": {
+            "default": false,
+            "description": "TCP 是否由 TLS 终结层（sidecar/Caddy）对外提供",
+            "title": "Tcp Tls",
+            "type": "boolean"
+          },
+          "uptime_seconds": {
+            "minimum": 0.0,
+            "title": "Uptime Seconds",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "environment",
+          "started_at",
+          "uptime_seconds",
+          "tcp_enabled",
+          "tcp_host",
+          "tcp_port"
+        ],
+        "title": "NetworkServerOut",
+        "type": "object"
+      },
       "NotificationSummaryOut": {
         "description": "未读聚合：桌面端冷启动 / 重连后用它对齐角标与通知。",
         "properties": {
@@ -5877,6 +6168,32 @@
         "summary": "撤回消息（清空密文正文，仅发送者在时限内可撤回）",
         "tags": [
           "messages"
+        ]
+      }
+    },
+    "/api/v1/network/overview": {
+      "get": {
+        "operationId": "network_overview_api_v1_network_overview_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkOverviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "网络拓扑与连接状况快照（主机—服务器连接可视化）",
+        "tags": [
+          "network"
         ]
       }
     },

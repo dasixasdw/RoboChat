@@ -213,7 +213,7 @@ export function FilesPage() {
   const addressReady = isFileAddress(addressInput);
 
   return (
-    <div className="flex h-full flex-col bg-[radial-gradient(circle_at_30%_10%,_#111c33_0%,_#070b14_60%)]">
+    <div className="flex h-full flex-col app-background">
       <header className="flex items-center justify-between border-b border-slate-800 px-6 py-4">
         <div className="flex items-center gap-3">
           <Link

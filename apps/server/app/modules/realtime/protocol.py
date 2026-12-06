@@ -40,6 +40,8 @@ from app.modules.realtime.schemas import (
     MessageFailedData,
     MessageFailedServerEvent,
     MessageObject,
+    MessageRecalledData,
+    MessageRecalledServerEvent,
     NotificationUnreadData,
     NotificationUnreadServerEvent,
     PingClientEvent,
@@ -176,6 +178,20 @@ def message_ack_event(
 def message_created_event(message: MessageObject) -> MessageCreatedServerEvent:
     """新消息广播（投递给会话成员的其他连接）。"""
     return make_event(MessageCreatedServerEvent, MessageCreatedData(message=message))
+
+
+def message_recalled_event(
+    *, message_id: uuid.UUID, conversation_id: uuid.UUID, seq: int
+) -> MessageRecalledServerEvent:
+    """消息撤回通知（即时可见）。
+
+    只带定位信息与最终状态：撤回后正文已清空，客户端据 `seq` 把本地消息改成
+    `status=recalled` 即可，无需重传密文。
+    """
+    return make_event(
+        MessageRecalledServerEvent,
+        MessageRecalledData(message_id=message_id, conversation_id=conversation_id, seq=seq),
+    )
 
 
 def message_delta_event(
@@ -460,6 +476,7 @@ __all__ = [
     "message_created_event",
     "message_delta_event",
     "message_failed_event",
+    "message_recalled_event",
     "notification_unread_event",
     "now_ms",
     "parse_client_event",

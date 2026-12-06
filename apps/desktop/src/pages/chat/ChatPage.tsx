@@ -7,8 +7,9 @@ import { Button } from '@robochat/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
-import { apiClient, fetchMe, logout } from '../../features/auth/api';
+import { apiClient, fetchMe } from '../../features/auth/api';
 import { useAuthStore } from '../../features/auth/store';
+import { useProfileStore } from '../../features/profile/preferences';
 import { Composer } from '../../features/chat/composer/Composer';
 import { parseMentions, type ParsedMention } from '../../features/chat/composer/mentionParser';
 import { BotBindDialog } from '../../features/chat/bots/BotBindDialog';
@@ -32,6 +33,7 @@ import {
   ackMessage,
   appendMessageToConversation,
   getMessagesForConversation,
+  markMessageRecalled,
   prependHistoryMessages,
   updateMessageDecrypt,
   updateMessageFile,
@@ -116,19 +118,35 @@ function Sidebar({
   onRetryConversations: () => void;
   onNewConversation: () => void;
 }) {
+  const navigate = useNavigate();
+  const displayName = useProfileStore((state) => state.displayName);
+  const avatarDataUrl = useProfileStore((state) => state.avatarDataUrl);
+  const effectiveName = displayName ?? user.display_name;
+
   return (
-    <aside className="flex w-72 flex-col border-r border-slate-800 bg-slate-950/60">
-      <div className="border-b border-slate-800 p-4">
-        <div className="flex items-center gap-3">
-          <div className="grid size-10 place-items-center rounded-full bg-indigo-500/20 text-sm font-semibold text-indigo-300">
-            {user.display_name.slice(0, 1).toUpperCase()}
+    <aside className="app-background flex w-72 flex-col border-r border-slate-800">
+      <button
+        type="button"
+        onClick={() => navigate('/profile')}
+        className="flex h-[4.5rem] shrink-0 items-center gap-3 border-b border-slate-800 p-4 text-left transition hover:bg-slate-800/40"
+        aria-label="进入个人主页"
+      >
+        {avatarDataUrl !== null ? (
+          <img
+            src={avatarDataUrl}
+            alt="头像"
+            className="size-9 shrink-0 rounded-full object-cover"
+          />
+        ) : (
+          <div className="grid size-9 shrink-0 place-items-center rounded-full bg-indigo-500/20 text-sm font-semibold text-indigo-300">
+            {effectiveName.slice(0, 1).toUpperCase()}
           </div>
-          <div className="min-w-0">
-            <p className="truncate text-sm font-medium text-slate-100">{user.display_name}</p>
-            <p className="truncate text-xs text-slate-500">@{user.username}</p>
-          </div>
+        )}
+        <div className="min-w-0">
+          <p className="truncate text-sm font-medium text-slate-100">{effectiveName}</p>
+          <p className="truncate text-xs text-slate-500">@{user.username}</p>
         </div>
-      </div>
+      </button>
       <div className="flex min-h-0 flex-1 flex-col p-3">
         <div className="flex shrink-0 items-center justify-between px-2 pb-2">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">会话</p>
@@ -144,17 +162,6 @@ function Sidebar({
           onRetry={onRetryConversations}
         />
       </div>
-      <footer className="border-t border-slate-800 p-3">
-        <Button
-          variant="ghost"
-          className="w-full justify-start"
-          onClick={() => {
-            void logout();
-          }}
-        >
-          退出登录
-        </Button>
-      </footer>
     </aside>
   );
 }
@@ -171,6 +178,10 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
   const [platformVersion, setPlatformVersion] = useState<string>('');
   const [messagesByConversation, setMessagesByConversation] = useState<MessagesByConversation>({});
   const [historyStatus, setHistoryStatus] = useState<'idle' | 'loading' | 'error' | 'end'>('idle');
+  /** 撤回失败提示（3 秒自动消失，避免污染消息流） */
+  const [recallError, setRecallError] = useState<string | null>(null);
+  /** 各会话「对方已读到的 seq」（已读回执，用于给最新一条自己的消息标「已读」） */
+  const [peerReadSeqs, setPeerReadSeqs] = useState<Record<string, number>>({});
   const [draft, setDraft] = useState('');
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [conversationStatus, setConversationStatus] = useState<ConversationLoadStatus>('loading');
@@ -188,6 +199,7 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
   const [botDialog, setBotDialog] = useState<ConversationOut | null>(null);
   const [fileNotice, setFileNotice] = useState<string | null>(null);
   const runtimeStatus = useRuntimeStore((state) => state.status);
+  const runtimeRttMs = useRuntimeStore((state) => state.rttMs);
   const e2eeStatus = useE2eeStore((state) => state.status);
   const draftsByConversation = useStreamingStore((state) => state.draftsByConversation);
   const notificationsEnabled = useNotificationSettings((state) => state.enabled);
@@ -712,6 +724,38 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
     }
   }
 
+  /** 撤回自己的消息：先本地乐观改成占位，再以服务端结果为准（失败回滚为原文并提示）。 */
+  async function handleRecall(message: ChatMessage) {
+    const conversationId = selectedConversationIdRef.current;
+    const messageId = message.id;
+    if (conversationId === null || typeof messageId !== 'string') return;
+    const previous = messagesByConversation;
+    setMessagesByConversation((prev) => markMessageRecalled(prev, conversationId, messageId));
+    try {
+      await apiClient.recallMessage(messageId);
+      setRecallError(null);
+      // 其他成员由服务端 `message.recalled` 事件同步；自己这端本地已更新。
+      void engineForUser()?.applyRecall({
+        message_id: messageId,
+        conversation_id: conversationId,
+        seq: message.seq ?? 0,
+      });
+    } catch {
+      // 失败（超时/无权限/网络）：回滚，避免界面显示已撤回而服务端没有
+      setMessagesByConversation(previous);
+      setRecallError('撤回失败，请稍后重试');
+    }
+  }
+
+  function engineForUser(): SyncEngine | null {
+    return syncEngineRef.current;
+  }
+  useEffect(() => {
+    if (recallError === null) return;
+    const timer = setTimeout(() => setRecallError(null), 3000);
+    return () => clearTimeout(timer);
+  }, [recallError]);
+
   function handleRetry(message: ChatMessage) {
     const clientMsgId = message.client_msg_id;
     if (clientMsgId == null || message.send_state !== 'failed') return;
@@ -830,6 +874,22 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
       const eventType = event.type;
 
       // 未读数变化（M3-NOTIFY-1）：服务端已算好"当前未读数"，直接覆盖本地值
+      // 已读回执：对方把游标推进到 last_read_seq → 记录并发给消息列表（只前进）
+      if (eventType === 'receipt.read') {
+        const data = event.data as
+          | { conversation_id?: string; last_read_seq?: number }
+          | undefined;
+        const readConversationId = data?.conversation_id;
+        const readSeq = data?.last_read_seq;
+        if (typeof readConversationId === 'string' && typeof readSeq === 'number') {
+          setPeerReadSeqs((prev) => ({
+            ...prev,
+            [readConversationId]: Math.max(prev[readConversationId] ?? 0, readSeq),
+          }));
+        }
+        return;
+      }
+
       if (eventType === 'notification.unread') {
         const data = event.data as { conversation_id?: string; unread?: number } | undefined;
         if (typeof data?.conversation_id === 'string' && typeof data.unread === 'number') {
@@ -1046,48 +1106,32 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
         onRetryConversations={handleRetryConversations}
         onNewConversation={() => setShowNewConversation(true)}
       />
-      <main className="flex flex-1 flex-col bg-[radial-gradient(circle_at_70%_20%,_#111c33_0%,_#070b14_60%)]">
-        <header className="flex items-center justify-between border-b border-slate-800 px-6 py-4">
-          <div>
-            <h1 className="text-sm font-semibold text-slate-100">聊天主界面</h1>
-            <p className="text-xs text-slate-500">
-              {getPlatform().kind} · v{platformVersion || '…'}
-            </p>
+      <main className="app-background flex flex-1 flex-col">
+        <header className="flex h-[4.5rem] shrink-0 items-center justify-between border-b border-slate-800 px-6 py-4">
+          <div className="min-w-0">
+            {activeConversation !== null ? (
+              <>
+                <h1 className="truncate text-sm font-semibold text-slate-100">
+                  {activeConversation.title}
+                </h1>
+                <p className="text-xs text-slate-500">
+                  {activeConversation.type === 'group' ? '群聊会话' : '单聊会话'}
+                  {activeConversation.unread > 0 ? ` · ${activeConversation.unread} 条未读` : ''}
+                </p>
+              </>
+            ) : (
+              <>
+                <h1 className="text-sm font-semibold text-slate-100">聊天主界面</h1>
+                <p className="text-xs text-slate-500">
+                  {getPlatform().kind} · v{platformVersion || '…'}
+                </p>
+              </>
+            )}
           </div>
           <div className="flex items-center gap-3">
-            <ConnectionBadge status={connectionStatus ?? runtimeStatus} />
-            <Button
-              variant="ghost"
-              className="px-3 py-1 text-xs"
-              onClick={() => navigate('/files')}
-            >
-              文件传输
-            </Button>
-            <Button variant="ghost" className="px-3 py-1 text-xs" onClick={() => navigate('/ai')}>
-              AI 助手
-            </Button>
-            <Button variant="ghost" className="px-3 py-1 text-xs" onClick={() => navigate('/bots')}>
-              Bot 管理
-            </Button>
-            <Button variant="ghost" className="px-3 py-1 text-xs" onClick={() => navigate('/settings')}>
-              设置
-            </Button>
-          </div>
-        </header>
-
-        {activeConversation !== null ? (
-          <div className="flex items-center justify-between border-b border-slate-800 bg-slate-950/40 px-6 py-3">
-            <div className="min-w-0">
-              <p className="truncate text-sm font-medium text-slate-100">
-                当前会话：{activeConversation.title}
-              </p>
-              <p className="text-xs text-slate-500">
-                {activeConversation.type === 'group' ? '群聊会话' : '单聊会话'}
-                {activeConversation.unread > 0 ? ` · ${activeConversation.unread} 条未读` : ''}
-              </p>
-            </div>
-            {activeConversation.type === 'group' ? (
-              <div className="flex items-center gap-2">
+            <ConnectionBadge status={connectionStatus ?? runtimeStatus} rttMs={runtimeRttMs} />
+            {activeConversation?.type === 'group' ? (
+              <>
                 <Button
                   variant="ghost"
                   className="px-3 py-1 text-xs"
@@ -1102,58 +1146,96 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
                 >
                   成员
                 </Button>
+              </>
+            ) : null}
+            <Button
+              variant="ghost"
+              className="px-3 py-1 text-xs"
+              onClick={() => navigate('/files')}
+            >
+              文件传输
+            </Button>
+            <Button variant="ghost" className="px-3 py-1 text-xs" onClick={() => navigate('/ai')}>
+              AI 助手
+            </Button>
+            <Button variant="ghost" className="px-3 py-1 text-xs" onClick={() => navigate('/bots')}>
+              Bot 管理
+            </Button>
+            <Button variant="ghost" className="px-3 py-1 text-xs" onClick={() => navigate('/network')}>
+              网络拓扑
+            </Button>
+            <Button variant="ghost" className="px-3 py-1 text-xs" onClick={() => navigate('/settings')}>
+              设置
+            </Button>
+          </div>
+        </header>
+
+        {recallError !== null ? (
+          <p role="alert" className="px-6 py-2 text-xs text-red-300">
+            {recallError}
+          </p>
+        ) : null}
+
+        {activeConversation !== null ? (
+          <MessageList
+            messages={currentMessages}
+            currentUserId={user.id}
+            onRetry={handleRetry}
+            onRecall={(message) => void handleRecall(message)}
+            peerReadSeq={selectedConversationId !== null ? (peerReadSeqs[selectedConversationId] ?? 0) : 0}
+            onDownloadFile={(message) => void handleDownloadFile(message)}
+            onLoadOlder={loadOlderMessages}
+            loadingOlder={historyStatus === 'loading'}
+            historyError={historyStatus === 'error'}
+            streamingDrafts={currentDrafts}
+            onCancelDraft={handleCancelDraft}
+            onRetryDraft={handleRetryDraft}
+          />
+        ) : (
+          <div className="flex flex-1 items-center justify-center text-sm text-slate-500">
+            暂无会话，选择一个会话开始聊天
+          </div>
+        )}
+
+        {activeConversation !== null || fileNotice !== null || conversationNotice !== null ? (
+          <div className="border-t border-slate-800 p-4">
+            {fileNotice !== null ? (
+              <div className="mb-2 flex items-center justify-between rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-200">
+                <span>{fileNotice}</span>
+                <button type="button" onClick={() => setFileNotice(null)} aria-label="关闭提示">
+                  ✕
+                </button>
               </div>
+            ) : null}
+            {conversationNotice !== null ? (
+              <div className="mb-2 flex items-center justify-between rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                <span>{conversationNotice}</span>
+                <button
+                  type="button"
+                  onClick={() => setConversationNotice(null)}
+                  aria-label="关闭提示"
+                >
+                  ✕
+                </button>
+              </div>
+            ) : null}
+            {activeConversation !== null ? (
+              <Composer
+                value={draft}
+                onChange={setDraft}
+                onSend={handleSend}
+                onFiles={handleSendFiles}
+                maxLength={2000}
+                disabled={activeConversation === null}
+                placeholder={activeConversation === null ? '选择一个会话开始聊天' : '输入消息…'}
+              />
             ) : null}
           </div>
         ) : null}
-
-        <MessageList
-          messages={currentMessages}
-          currentUserId={user.id}
-          onRetry={handleRetry}
-          onDownloadFile={(message) => void handleDownloadFile(message)}
-          onLoadOlder={loadOlderMessages}
-          loadingOlder={historyStatus === 'loading'}
-          historyError={historyStatus === 'error'}
-          streamingDrafts={currentDrafts}
-          onCancelDraft={handleCancelDraft}
-          onRetryDraft={handleRetryDraft}
-        />
-
-        <div className="border-t border-slate-800 p-4">
-          {fileNotice !== null ? (
-            <div className="mb-2 flex items-center justify-between rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-200">
-              <span>{fileNotice}</span>
-              <button type="button" onClick={() => setFileNotice(null)} aria-label="关闭提示">
-                ✕
-              </button>
-            </div>
-          ) : null}
-          {conversationNotice !== null ? (
-            <div className="mb-2 flex items-center justify-between rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-              <span>{conversationNotice}</span>
-              <button
-                type="button"
-                onClick={() => setConversationNotice(null)}
-                aria-label="关闭提示"
-              >
-                ✕
-              </button>
-            </div>
-          ) : null}
-          <Composer
-            value={draft}
-            onChange={setDraft}
-            onSend={handleSend}
-            onFiles={handleSendFiles}
-            maxLength={2000}
-            disabled={activeConversation === null}
-            placeholder={activeConversation === null ? '选择一个会话开始聊天' : '输入消息…'}
-          />
-        </div>
       </main>
       {showNewConversation ? (
         <NewConversationDialog
+          currentUserId={user.id}
           onCreated={handleConversationCreated}
           onClose={() => setShowNewConversation(false)}
         />

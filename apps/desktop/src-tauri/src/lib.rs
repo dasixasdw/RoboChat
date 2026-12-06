@@ -336,6 +336,27 @@ fn reset_webview_data_if_requested() -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // 安装包/卸载器静默调用：处理内置 CA 后直接退出（不建窗口）
+    if let Some(flag) = std::env::args().nth(1) {
+        match flag.as_str() {
+            "--install-ca" => match tls_ca::install_ca() {
+                Ok(()) => std::process::exit(0),
+                Err(error) => {
+                    eprintln!("[RoboChat] install-ca failed: {error}");
+                    std::process::exit(1);
+                }
+            },
+            "--uninstall-ca" => match tls_ca::remove_ca() {
+                Ok(()) => std::process::exit(0),
+                Err(error) => {
+                    eprintln!("[RoboChat] uninstall-ca failed: {error}");
+                    std::process::exit(1);
+                }
+            },
+            _ => {}
+        }
+    }
+
     // 0) 修复参数：重置 WebView2 用户数据（解决数据/权限错乱导致的启动失败）
     if reset_webview_data_if_requested() {
         // 重置后继续正常启动
