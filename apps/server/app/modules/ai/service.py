@@ -15,7 +15,7 @@ from app.core.errors import AppError, ConflictError, ErrorCode, ForbiddenError, 
 from app.core.events import DomainEvent, get_event_bus
 from app.modules.ai.bot import BotSpec
 from app.modules.ai.context import AIContextBuilder
-from app.modules.ai.control import request_cancel
+from app.modules.ai.control import clear_cancel, request_cancel
 from app.modules.ai.events import (
     EVENT_AI_FAILED,
     EVENT_AI_FINALIZED,
@@ -46,7 +46,7 @@ from app.modules.ai.tools import ToolCallRunner, ToolRegistry, get_default_tool_
 from app.modules.conversations import ConversationService
 from app.modules.messages import MessageService
 from app.modules.usage import UsageService
-from app.modules.users import User
+from app.modules.users import User, UserService
 
 
 class AIChatService:
@@ -365,6 +365,10 @@ class AIRunService:
         await self._conversations.require_active(conversation_id)
         if self._settings.ai_bot_require_conversation_membership:
             await self._conversations.require_bot_member(conversation_id, bot.bot_id)
+        if trigger_user_id is not None:
+            trigger_user = await UserService(self._session).find_by_id(trigger_user_id)
+            if trigger_user is not None:
+                await UsageService(self._session, self._settings).precheck_quota(trigger_user)
         provider_name = bot.provider or payload.provider or self._settings.ai_provider
         self._providers.build(provider_name)  # 验证 provider 名称
         model = (
@@ -468,15 +472,16 @@ class AIRunService:
         if run.status in {"completed", "failed", "cancelled", "timed_out"}:
             return AIRunOut.model_validate(run)
         run.cancel_requested = True
-        request_cancel(run.id)
         cancelled_while_queued = run.status == "queued"
-        if run.status == "queued":
+        if cancelled_while_queued:
             run.status = "cancelled"
             run.error_code = ErrorCode.CANCELLED
             run.error_message = "AI 运行已取消"
             run.finished_at = datetime.now(UTC)
             run.input_ciphertext = None
             run.api_key_ciphertext = None
+        else:
+            request_cancel(run.id)
         await self._session.commit()
         if cancelled_while_queued:
             recipients = await self._conversations.get_user_member_ids(run.conversation_id)
@@ -509,8 +514,15 @@ class AIRunService:
             await self._conversations.require_member(
                 user=user, conversation_id=run.conversation_id, action="message.send"
             )
-        elif run.user_id != user.id:
-            raise ForbiddenError("只能重试自己发起的 AI 运行")
+            if self._settings.ai_bot_require_conversation_membership and run.bot_id is not None:
+                await self._conversations.require_bot_member(run.conversation_id, run.bot_id)
+        else:
+            if run.user_id != user.id:
+                raise ForbiddenError("只能重试自己发起的 AI 运行")
+            await self._conversations.require_member(
+                user=user, conversation_id=run.conversation_id, action="message.send"
+            )
+        await UsageService(self._session, self._settings).precheck_quota(user)
         if run.status not in {"failed", "timed_out", "cancelled"}:
             raise ConflictError("只有失败、超时或取消的 AI 运行可以重试")
         if run.input_ciphertext is None:
@@ -526,6 +538,7 @@ class AIRunService:
                     status_code=400,
                 )
             run.api_key_ciphertext = self._secrets.encrypt_text(key)
+        clear_cancel(run.id)
         run.status = "queued"
         run.cancel_requested = False
         run.attempt = 0
@@ -546,12 +559,13 @@ class AIRunService:
         if run is None:
             raise NotFoundError("AI 运行不存在")
         if run.actor_type == "bot":
-            # Bot 运行没有触发用户：会话成员可代为定稿（例如 Bot 无服务端密钥时）
-            await self._conversations.require_member(
-                user=user, conversation_id=run.conversation_id, action="message.send"
-            )
-        elif run.user_id != user.id:
+            # Bot 运行始终由服务端加密定稿，禁止任意客户端伪造 Bot 发言
+            raise ForbiddenError("Bot 运行由服务端自动定稿，不允许客户端直接定稿")
+        if run.user_id != user.id:
             raise ForbiddenError("只能定稿自己发起的 AI 运行")
+        await self._conversations.require_member(
+            user=user, conversation_id=run.conversation_id, action="message.send"
+        )
         return await self._finalize_locked(run, payload)
 
     async def finalize_as_bot(
@@ -570,6 +584,8 @@ class AIRunService:
             return AIRunOut.model_validate(run)
         if run.status not in {"awaiting_finalize", "failed", "cancelled", "timed_out"}:
             raise ConflictError("AI 运行尚未完成，不能定稿")
+        if run.error_code == ErrorCode.QUOTA_EXCEEDED:
+            raise ConflictError("AI 运行因配额不足失败，不允许定稿")
 
         prior_status = run.status
         message_status = "active" if prior_status == "awaiting_finalize" else "interrupted"

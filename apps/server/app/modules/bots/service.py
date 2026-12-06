@@ -13,6 +13,7 @@ import uuid
 from datetime import UTC, datetime
 
 from pydantic import SecretStr
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import authz
@@ -30,7 +31,11 @@ from app.modules.bots.schemas import (
     BotPublicKeyOut,
     BotUpdateRequest,
 )
-from app.modules.conversations import ConversationRepository, ConversationService
+from app.modules.conversations import (
+    ConversationMember,
+    ConversationRepository,
+    ConversationService,
+)
 from app.modules.messages import MessageRepository
 from app.modules.users import User
 
@@ -110,7 +115,19 @@ class BotService:
 
     async def delete_bot(self, user: User, bot_id: uuid.UUID) -> None:
         bot = await self._require_owned_bot(user, bot_id)
-        bot.deleted_at = datetime.now(UTC)
+        now = datetime.now(UTC)
+        bot.deleted_at = now
+        # 同步将 Bot 从所有已绑定会话解绑，防止残留成员列表和无效触发查询
+        await self._session.execute(
+            update(ConversationMember)
+            .where(
+                ConversationMember.principal_type == "bot",
+                ConversationMember.principal_id == bot_id,
+                ConversationMember.left_at.is_(None),
+            )
+            .values(left_at=now)
+            .execution_options(synchronize_session=False)
+        )
         await self._session.commit()
 
     # ------------------------------------------------------------ 会话绑定
@@ -156,12 +173,21 @@ class BotService:
     async def unbind_from_conversation(
         self, user: User, bot_id: uuid.UUID, conversation_id: uuid.UUID
     ) -> None:
-        """把 Bot 从会话解绑（幂等）：置 `left_at`，Bot 即失去该会话成员权限。"""
-        await self._require_owned_bot(user, bot_id)
-        _conversation, member = await ConversationService(self._session).require_member(
-            user=user, conversation_id=conversation_id, action="conversation.read"
-        )
-        authz.require(member.role, "conversation.member_remove")
+        """把 Bot 从会话解绑（幂等）：置 `left_at`，Bot 即失去该会话成员权限。
+
+        允许两类角色解绑：
+        1. 会话管理员/群主（具备 `conversation.member_remove`），避免群主无法移出他人绑定的 Bot；
+        2. Bot 创建者（owner）或 superuser，允许创建者主动撤回自己的 Bot。
+        """
+        bot = await self._repo.get_active_bot(bot_id)
+        if bot is None:
+            raise NotFoundError("Bot 不存在")
+        is_bot_owner = bot.owner_id == user.id or bool(user.is_superuser)
+        if not is_bot_owner:
+            _conversation, member = await ConversationService(self._session).require_member(
+                user=user, conversation_id=conversation_id, action="conversation.read"
+            )
+            authz.require(member.role, "conversation.member_remove")
 
         target = await ConversationRepository(self._session).get_member(
             conversation_id, "bot", bot_id
@@ -173,6 +199,9 @@ class BotService:
     # ----------------------------------------------------------------- 密钥
     async def rotate_key(self, user: User, bot_id: uuid.UUID) -> BotPublicKeyOut:
         await self._require_owned_bot(user, bot_id)
+        locked = await self._repo.lock_bot(bot_id)
+        if locked is None:
+            raise NotFoundError("Bot 不存在")
         identity = create_identity(_KEM_IDS)
         await self._repo.deactivate_keys(bot_id)
         version = await self._repo.latest_version(bot_id) + 1

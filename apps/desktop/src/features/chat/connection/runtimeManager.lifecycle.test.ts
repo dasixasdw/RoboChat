@@ -202,7 +202,7 @@ describe('serverEvent 转发（subscribeServerEvents）', () => {
     }
   });
 
-  it('被 runtime 消费的非 completed 事件（如 message.created）不转发', async () => {
+  it('被 runtime 消费的 message.created 仍转发给页面通知订阅者，其他已消费事件（如 message.ack）不转发', async () => {
     const listener = vi.fn();
     const unsubscribe = subscribeServerEvents(listener);
     try {
@@ -215,10 +215,13 @@ describe('serverEvent 转发（subscribeServerEvents）', () => {
         buffered: 0,
       });
 
+      onEvent({ type: 'message.ack', data: {} });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(listener).not.toHaveBeenCalled();
+
       onEvent({ type: 'message.created', data: {} });
       await new Promise((resolve) => setTimeout(resolve, 0));
-
-      expect(listener).not.toHaveBeenCalled();
+      expect(listener).toHaveBeenCalledWith({ type: 'message.created', data: {} });
     } finally {
       unsubscribe();
     }

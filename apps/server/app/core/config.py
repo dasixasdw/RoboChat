@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import logging
 from functools import lru_cache
 from typing import Annotated, Any, Literal
@@ -31,7 +32,7 @@ class Settings(BaseSettings):
 
     # --- 应用 ---
     app_name: str = "RoboChat"
-    app_version: str = "1.0.0"
+    app_version: str = "1.1.0"
     environment: Literal["dev", "test", "staging", "prod"] = "dev"
     debug: bool = False
     api_prefix: str = "/api/v1"
@@ -177,8 +178,8 @@ class Settings(BaseSettings):
     # --- 自定义 TCP Socket 传输（B 路线） ---
     #: 是否启用 TCP 网关（桌面端走 TCP；关闭则仅保留 WebSocket）
     tcp_enabled: bool = True
-    #: TCP 监听地址/端口；端口 0 表示随机分配（测试用）
-    tcp_host: str = "0.0.0.0"
+    #: TCP 监听地址/端口；默认仅绑定本机避免明文暴露全网卡，容器内通过 TCP_HOST=0.0.0.0 覆盖
+    tcp_host: str = "127.0.0.1"
     tcp_port: int = Field(default=8001, ge=0, le=65535)
     #: 单帧最大字节数（解压后同样校验，防止压缩炸弹）
     tcp_max_frame_bytes: int = Field(default=2 * 1024 * 1024, ge=1024, le=16 * 1024 * 1024)
@@ -219,7 +220,7 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             stripped = value.strip()
             if stripped.startswith("["):
-                return value
+                return json.loads(stripped)
             return [item.strip() for item in stripped.split(",") if item.strip()]
         return value
 

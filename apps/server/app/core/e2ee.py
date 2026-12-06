@@ -25,6 +25,7 @@
 from __future__ import annotations
 
 import base64
+import binascii
 import json
 import os
 from dataclasses import dataclass
@@ -148,7 +149,10 @@ def parse_public_key_bundle(raw: str) -> dict[str, bytes]:
     for kem_id, value in parsed["keys"].items():
         if not isinstance(value, str) or value == "":
             raise E2eeError(f"公钥包中 {kem_id} 的公钥无效")
-        out[kem_id] = base64.b64decode(value)
+        try:
+            out[kem_id] = base64.b64decode(value, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise E2eeError(f"公钥包中 {kem_id} 的 Base64 无效") from exc
     return out
 
 
@@ -173,7 +177,10 @@ def get_secret_key(secret_keys: dict[str, str], kem_id: str) -> bytes:
     value = secret_keys.get(kem_id)
     if value is None:
         raise E2eeError(f"本地缺少 {kem_id} 密钥种子")
-    return base64.b64decode(value)
+    try:
+        return base64.b64decode(value, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise E2eeError(f"本地 {kem_id} 密钥种子 Base64 无效") from exc
 
 
 def encrypt_message(
@@ -203,8 +210,14 @@ def encrypt_message(
 
     keys: dict[str, dict[str, str]] = {}
     for recipient in recipients:
-        recipient_pk = parse_public_key_bundle(recipient.public_key_bundle)[kem_id]
-        cipher_text, shared_secret = encapsulate(kem_id, recipient_pk)
+        bundle = parse_public_key_bundle(recipient.public_key_bundle)
+        recipient_pk = bundle.get(kem_id)
+        if recipient_pk is None:
+            raise E2eeError(f"接收者 {recipient.user_id} 缺少 {kem_id} 公钥")
+        try:
+            cipher_text, shared_secret = encapsulate(kem_id, recipient_pk)
+        except ValueError as exc:
+            raise E2eeError(f"接收者 {recipient.user_id} 的 {kem_id} 公钥无效") from exc
         kek = hkdf_sha256(
             shared_secret,
             f"{CONTEXT}|{alg}".encode(),
@@ -253,7 +266,10 @@ def decrypt_message(
     wrap_iv = _decode_b64_field(wrapped, "iv")
     wrapped_dek = _decode_b64_field(wrapped, "ct")
 
-    shared_secret = decapsulate(kem_id, kem_ct, get_secret_key(secret_keys, kem_id))
+    try:
+        shared_secret = decapsulate(kem_id, kem_ct, get_secret_key(secret_keys, kem_id))
+    except ValueError as exc:
+        raise E2eeError("KEM 解封装失败（密文或密钥长度无效）") from exc
     kek = hkdf_sha256(
         shared_secret,
         f"{CONTEXT}|{alg}".encode(),
@@ -267,7 +283,10 @@ def decrypt_message(
     body_iv = _decode_b64_field(body, "iv")
     body_ct = _decode_b64_field(body, "ct")
     plaintext = _aes_gcm_decrypt(dek, body_ct, body_iv, _body_aad(alg))
-    return plaintext.decode("utf-8")
+    try:
+        return plaintext.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise E2eeError("解密后的消息不是合法 UTF-8 文本") from exc
 
 
 # --------------------------------------------------------------------------- 内部
@@ -303,17 +322,22 @@ def _aes_gcm_encrypt(key: bytes, plaintext: bytes, iv: bytes, aad: bytes) -> byt
 
 
 def _aes_gcm_decrypt(key: bytes, ciphertext: bytes, iv: bytes, aad: bytes) -> bytes:
+    if len(iv) != _IV_LEN:
+        raise E2eeError(f"AES-GCM IV 长度必须为 {_IV_LEN} 字节")
     try:
         return AESGCM(key).decrypt(iv, ciphertext, aad)
-    except InvalidTag as exc:
+    except (InvalidTag, ValueError) as exc:
         raise E2eeError("AES-GCM 认证失败（密文被篡改或密钥不匹配）") from exc
 
 
 def _decode_b64_field(obj: dict[str, Any], field: str) -> bytes:
     value = obj.get(field)
-    if not isinstance(value, str):
+    if not isinstance(value, str) or not value:
         raise E2eeError(f"信封字段 {field} 无效")
-    return base64.b64decode(value)
+    try:
+        return base64.b64decode(value, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise E2eeError(f"信封字段 {field} 不是合法 Base64") from exc
 
 
 __all__ = [

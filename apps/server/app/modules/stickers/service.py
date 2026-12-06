@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import uuid
+from datetime import UTC, datetime
 
 import structlog
 from sqlalchemy.exc import IntegrityError
@@ -13,6 +15,7 @@ from app.core.errors import ForbiddenError, NotFoundError, ValidationError
 from app.core.storage import StorageProvider
 from app.modules.conversations import ConversationService
 from app.modules.files import FileObject, FileService
+from app.modules.messages import MessageRepository
 from app.modules.stickers.repository import StickerRepository
 from app.modules.stickers.schemas import StickerListOut, StickerOut
 from app.modules.users import User
@@ -38,10 +41,19 @@ class StickerService:
         source = await self._require_source_file(user=user, file_id=source_file_id)
         if source.image_format is None or source.image_width is None or source.image_height is None:
             raise ValidationError("只能把图片消息保存为表情包")
+        if source_message_id is not None:
+            message = await MessageRepository(self._session).get(source_message_id)
+            if message is None or message.deleted_at is not None:
+                raise NotFoundError("来源消息不存在")
+            if (
+                source.conversation_id is not None
+                and message.conversation_id != source.conversation_id
+            ):
+                raise ValidationError("来源消息与源图片不属于同一会话")
 
-        existing = await self._repo.find_active_by_source(user.id, source.id)
-        if existing is not None:
-            return StickerOut.model_validate(existing)
+        existing_any = await self._repo.find_any_by_source(user.id, source.id)
+        if existing_any is not None and existing_any.status == "active":
+            return StickerOut.model_validate(existing_any)
 
         count = await self._repo.count_active(user.id)
         if count >= self._settings.sticker_max_per_account:
@@ -51,16 +63,28 @@ class StickerService:
 
         owned = await self._files.clone_ciphertext_for_owner(owner_id=user.id, source=source)
         try:
-            sticker = await self._repo.create(
-                account_id=user.id,
-                source_file_id=source.id,
-                file_id=owned.id,
-                source_message_id=source_message_id,
-                width=source.image_width,
-                height=source.image_height,
-                format=source.image_format,
-                size=source.size,
-            )
+            if existing_any is not None:
+                # 曾软删后再次收藏：复用唯一键行并重新激活，避免 IntegrityError 500
+                existing_any.status = "active"
+                existing_any.file_id = owned.id
+                existing_any.source_message_id = source_message_id
+                existing_any.width = source.image_width
+                existing_any.height = source.image_height
+                existing_any.format = source.image_format
+                existing_any.size = source.size
+                sticker = existing_any
+                await self._repo.flush()
+            else:
+                sticker = await self._repo.create(
+                    account_id=user.id,
+                    source_file_id=source.id,
+                    file_id=owned.id,
+                    source_message_id=source_message_id,
+                    width=source.image_width,
+                    height=source.image_height,
+                    format=source.image_format,
+                    size=source.size,
+                )
             await self._repo.commit()
         except IntegrityError:
             # 并发重复保存：回滚到已存在的记录，幂等返回
@@ -90,14 +114,21 @@ class StickerService:
         sticker = await self._repo.get_for_account(user.id, sticker_id)
         if sticker is None:
             raise NotFoundError("表情包不存在或不属于当前账号")
+        owned_file_id = sticker.file_id
         sticker.status = "deleted"
         await self._repo.commit()
+        # 同步回收专属克隆文件行，防止泄漏配额和孤立 FileObject
+        if owned_file_id is not None:
+            with contextlib.suppress(NotFoundError, ForbiddenError):
+                await self._files.delete(user=user, file_id=owned_file_id)
         logger.info("sticker_deleted", sticker_id=str(sticker_id), account_id=str(user.id))
 
     async def _require_source_file(self, *, user: User, file_id: uuid.UUID) -> FileObject:
         source = await self._session.get(FileObject, file_id)
         if source is None or source.deleted_at is not None:
             raise NotFoundError("源图片不存在")
+        if source.expires_at is not None and source.expires_at <= datetime.now(UTC):
+            raise NotFoundError("源图片已过期")
         if source.conversation_id is not None:
             try:
                 await self._conversations.require_member(

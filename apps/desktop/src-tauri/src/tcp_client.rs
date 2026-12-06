@@ -121,6 +121,8 @@ async fn read_frame(reader: &mut tokio::net::tcp::OwnedReadHalf) -> Result<Value
 /// 2) 安装包资源目录 `binaries/robochat-tcp-tls.exe`
 /// 3) 开发态 `src-tauri/binaries/robochat-tcp-tls.exe`
 fn resolve_sidecar(app: &AppHandle) -> Result<PathBuf, String> {
+    // 仅 debug 构建允许通过环境变量覆盖 sidecar 路径，防止 Release 版可执行文件劫持
+    #[cfg(debug_assertions)]
     if let Ok(path) = std::env::var("ROBOCHAT_TCP_TLS_BIN") {
         let path = PathBuf::from(path);
         if path.exists() {
@@ -135,11 +137,14 @@ fn resolve_sidecar(app: &AppHandle) -> Result<PathBuf, String> {
             return Ok(resource);
         }
     }
-    let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("binaries")
-        .join("robochat-tcp-tls.exe");
-    if dev.exists() {
-        return Ok(dev);
+    #[cfg(debug_assertions)]
+    {
+        let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("binaries")
+            .join("robochat-tcp-tls.exe");
+        if dev.exists() {
+            return Ok(dev);
+        }
     }
     Err("找不到 robochat-tcp-tls 代理（请先运行 scripts/build-tcp-tls.ps1）".to_string())
 }
@@ -189,15 +194,40 @@ async fn start_sidecar(
     Ok((port, child))
 }
 
+fn is_loopback_addr(addr: &str) -> bool {
+    let host = addr
+        .rsplit_once(':')
+        .map(|(h, _)| h.trim_matches(|c| c == '[' || c == ']'))
+        .unwrap_or(addr);
+    matches!(host, "127.0.0.1" | "localhost" | "::1")
+}
+
+struct AbortOnDrop(tauri::async_runtime::JoinHandle<()>);
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 struct ConnectionHandle {
-    tx: mpsc::UnboundedSender<String>,
+    id: u64,
+    tx: mpsc::Sender<String>,
     task: tauri::async_runtime::JoinHandle<()>,
 }
 
 /// 进程内单连接状态；新连接会先关闭旧连接与旧代理进程。
-#[derive(Default)]
 pub struct TcpState {
     inner: std::sync::Mutex<Option<ConnectionHandle>>,
+    active_id: std::sync::Arc<std::sync::atomic::AtomicU64>,
+}
+
+impl Default for TcpState {
+    fn default() -> Self {
+        Self {
+            inner: std::sync::Mutex::new(None),
+            active_id: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
+        }
+    }
 }
 
 #[tauri::command]
@@ -208,21 +238,41 @@ pub async fn tcp_connect(
     tls: Option<bool>,
 ) -> Result<(), String> {
     let addr = normalize_addr(&url)?;
-    let use_tls = tls.unwrap_or(true);
+    // 非本机地址强制启用 TLS，防止 XSS 通过 tls=false 发起明文内网 SSRF
+    let use_tls = if is_loopback_addr(&addr) {
+        tls.unwrap_or(true)
+    } else {
+        true
+    };
 
-    if let Some(previous) = state.inner.lock().unwrap().take() {
+    let conn_id = state
+        .active_id
+        .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+        + 1;
+    let active_id = std::sync::Arc::clone(&state.active_id);
+
+    if let Some(previous) = state
+        .inner
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take()
+    {
         previous.task.abort();
     }
 
-    let (tx, mut rx) = mpsc::unbounded_channel::<String>();
+    let (tx, mut rx) = mpsc::channel::<String>(256);
     let event_app = app.clone();
     let task = tauri::async_runtime::spawn(async move {
+        let is_current = || active_id.load(std::sync::atomic::Ordering::SeqCst) == conn_id;
+
         // TLS 模式：先拉起本机代理，再连它的明文端口。
         let (connect_addr, _proxy) = if use_tls {
             match start_sidecar(&event_app, &addr).await {
                 Ok((port, child)) => (format!("127.0.0.1:{port}"), Some(child)),
                 Err(error) => {
-                    let _ = event_app.emit("tcp://close", error);
+                    if is_current() {
+                        let _ = event_app.emit("tcp://close", error);
+                    }
                     return;
                 }
             }
@@ -230,17 +280,32 @@ pub async fn tcp_connect(
             (addr.clone(), None)
         };
 
-        let stream = match TcpStream::connect(&connect_addr).await {
-            Ok(stream) => stream,
-            Err(error) => {
-                let _ = event_app.emit("tcp://close", format!("连接失败: {error}"));
+        let stream = match tokio::time::timeout(
+            Duration::from_secs(10),
+            TcpStream::connect(&connect_addr),
+        )
+        .await
+        {
+            Ok(Ok(stream)) => stream,
+            Ok(Err(error)) => {
+                if is_current() {
+                    let _ = event_app.emit("tcp://close", format!("连接失败: {error}"));
+                }
+                return;
+            }
+            Err(_) => {
+                if is_current() {
+                    let _ = event_app.emit("tcp://close", "TCP 连接超时".to_string());
+                }
                 return;
             }
         };
         let (mut reader, mut writer) = stream.into_split();
-        let _ = event_app.emit("tcp://open", ());
+        if is_current() {
+            let _ = event_app.emit("tcp://open", ());
+        }
 
-        let writer_task = tauri::async_runtime::spawn(async move {
+        let _writer_guard = AbortOnDrop(tauri::async_runtime::spawn(async move {
             while let Some(text) = rx.recv().await {
                 let value: Value = match serde_json::from_str(&text) {
                     Ok(value) => value,
@@ -262,40 +327,60 @@ pub async fn tcp_connect(
                 let _ = writer.flush().await;
             }
             let _ = writer.shutdown().await;
-        });
+        }));
 
         loop {
             match read_frame(&mut reader).await {
                 Ok(value) => {
+                    if !is_current() {
+                        break;
+                    }
                     let _ = event_app.emit("tcp://frame", value.to_string());
                 }
                 Err(error) => {
-                    let _ = event_app.emit("tcp://close", error);
+                    if is_current() {
+                        let _ = event_app.emit("tcp://close", error);
+                    }
                     break;
                 }
             }
         }
-        writer_task.abort();
-        // _proxy 在此 drop：kill_on_drop 会结束 Go 代理进程。
+        // _writer_guard 和 _proxy 在此自动 drop：终止 writer_task 与 Go 代理进程。
     });
 
-    *state.inner.lock().unwrap() = Some(ConnectionHandle { tx, task });
+    *state.inner.lock().unwrap_or_else(|e| e.into_inner()) = Some(ConnectionHandle {
+        id: conn_id,
+        tx,
+        task,
+    });
     Ok(())
 }
 
 #[tauri::command]
 pub async fn tcp_send(state: State<'_, TcpState>, payload: String) -> Result<(), String> {
-    let guard = state.inner.lock().unwrap();
-    let handle = guard.as_ref().ok_or_else(|| "TCP 未连接".to_string())?;
-    handle
-        .tx
-        .send(payload)
-        .map_err(|_| "TCP 连接已关闭".to_string())
+    let tx = {
+        let guard = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let handle = guard.as_ref().ok_or_else(|| "TCP 未连接".to_string())?;
+        let _ = handle.id;
+        handle.tx.clone()
+    };
+    tx.try_send(payload).map_err(|err| match err {
+        mpsc::error::TrySendError::Full(_) => "TCP 发送缓冲区已满".to_string(),
+        mpsc::error::TrySendError::Closed(_) => "TCP 连接已关闭".to_string(),
+    })
 }
 
 #[tauri::command]
 pub async fn tcp_close(state: State<'_, TcpState>) -> Result<(), String> {
-    if let Some(handle) = state.inner.lock().unwrap().take() {
+    state
+        .active_id
+        .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    if let Some(handle) = state
+        .inner
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take()
+    {
         handle.task.abort();
     }
     Ok(())

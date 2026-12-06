@@ -61,6 +61,8 @@ export class ChatSocket {
   private socket: WebSocketLike | null = null;
   private attempt = 0;
   private manualClose = false;
+  /** 连接代际号：每次 open()/close() 递增，确保过期 socket 回调与并发 await 不污染当前状态。 */
+  private connGen = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private handshakeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -99,15 +101,18 @@ export class ChatSocket {
       return;
     }
     this.manualClose = false;
+    this.clearTimers();
     this.attempt = 0;
     await this.open();
   }
 
   close(): void {
     this.manualClose = true;
+    this.connGen += 1;
     this.clearTimers();
-    this.socket?.close(1000, 'client closed');
+    const current = this.socket;
     this.socket = null;
+    current?.close(1000, 'client closed');
     this.setStatus('offline');
   }
 
@@ -130,15 +135,28 @@ export class ChatSocket {
   }
 
   private async open(): Promise<void> {
+    const gen = ++this.connGen;
+    this.clearTimers();
     this.setStatus('connecting');
     let token: string | null;
     try {
       token = await this.options.getToken();
     } catch (error) {
-      this.setStatus('offline');
+      if (gen !== this.connGen || this.manualClose) return;
       this.options.onError?.(toError(error, '获取访问令牌失败'));
+      if (
+        typeof error === 'object' &&
+        error !== null &&
+        'retryable' in error &&
+        (error as { retryable?: unknown }).retryable === true
+      ) {
+        this.scheduleReconnect();
+        return;
+      }
+      this.setStatus('offline');
       return;
     }
+    if (gen !== this.connGen || this.manualClose) return;
     if (!token) {
       this.setStatus('offline');
       this.options.onError?.(new Error('缺少访问令牌，无法建立长连接'));
@@ -149,31 +167,41 @@ export class ChatSocket {
     try {
       socket = this.createSocket();
     } catch (error) {
+      if (gen !== this.connGen || this.manualClose) return;
       this.setStatus('offline');
       this.options.onError?.(toError(error, '创建 WebSocket 连接失败'));
+      return;
+    }
+    if (gen !== this.connGen || this.manualClose) {
+      socket.close(1000, 'stale socket');
       return;
     }
     this.socket = socket;
 
     this.handshakeTimer = setTimeout(() => {
+      if (gen !== this.connGen || this.socket !== socket) return;
       this.options.onError?.(new Error('WS 握手超时'));
       socket.close(4401, 'auth timeout');
     }, this.options.handshakeTimeoutMs ?? 8000);
 
     socket.onopen = () => {
+      if (gen !== this.connGen || this.socket !== socket) return;
       this.setStatus('authenticating');
       socket.send(JSON.stringify(buildEnvelope({ type: 'auth', data: { token } })));
     };
 
     socket.onmessage = (event: { data: unknown }) => {
+      if (gen !== this.connGen || this.socket !== socket) return;
       this.handleIncoming(event.data);
     };
 
     socket.onerror = () => {
+      if (gen !== this.connGen || this.socket !== socket) return;
       this.options.onError?.(new Error('WS 连接错误'));
     };
 
     socket.onclose = () => {
+      if (gen !== this.connGen || this.socket !== socket) return;
       this.socket = null;
       this.clearTimers();
       if (this.manualClose) {
@@ -218,13 +246,18 @@ export class ChatSocket {
     if (this.status === 'authenticating' && envelope.type === 'error') {
       const data = envelope.data as { code?: string } | undefined;
       this.manualClose = true;
+      this.connGen += 1;
       this.options.onError?.(new Error(data?.code ?? 'AUTH_FAILED'));
       this.clearTimers();
       this.setStatus('offline');
-      this.socket?.close(4403, 'auth failed');
+      const current = this.socket;
       this.socket = null;
+      current?.close(4403, 'auth failed');
       return;
     }
+
+    // 未完成 auth.ok 前不向业务层透传未鉴权帧
+    if (this.status !== 'connected') return;
 
     this.options.onEvent(envelope as unknown as AnyWSEvent);
   }
@@ -258,14 +291,20 @@ export class ChatSocket {
     const timeout = this.options.pongTimeoutMs ?? 60_000;
     if (timeout <= 0) return;
     const tick = Math.max(1000, Math.min(5_000, Math.floor(timeout / 4)));
+    const gen = this.connGen;
     this.pongWatchdogTimer = setInterval(() => {
+      if (gen !== this.connGen || this.status !== 'connected') return;
       if (Date.now() - this.lastPongAt <= timeout) return;
       this.options.onError?.(new Error('心跳超时：长时间未收到 pong，主动重连'));
       this.lastPongAt = Date.now();
       const socket = this.socket;
-      this.socket = null;
       this.clearTimers();
+      // 保留 this.socket 引用直至 socket.close() 同步触发 onclose（避免跳过重连），若异步未触发则兜底重连
       socket?.close(4000, 'heartbeat timeout');
+      if (this.socket === socket && gen === this.connGen) {
+        this.socket = null;
+        if (!this.manualClose) this.scheduleReconnect();
+      }
     }, tick);
   }
 
@@ -293,7 +332,11 @@ export class ChatSocket {
     this.setStatus('reconnecting');
     const delay = computeBackoff(this.attempt, reconnect);
     this.attempt += 1;
+    this.clearReconnectTimer();
+    const scheduledGen = this.connGen;
     this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      if (scheduledGen !== this.connGen || this.manualClose) return;
       void this.open();
     }, delay);
   }
@@ -302,6 +345,13 @@ export class ChatSocket {
     if (this.handshakeTimer !== null) {
       clearTimeout(this.handshakeTimer);
       this.handshakeTimer = null;
+    }
+  }
+
+  private clearReconnectTimer(): void {
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
     }
   }
 

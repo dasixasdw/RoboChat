@@ -22,7 +22,17 @@ interface PointerState {
  * - 背景是缓慢漂移的四档竖线场 + 扫描框；
  * - 尊重 prefers-reduced-motion，减少动效时只画静态帧。
  */
-export function QuantizedLogoField({ className = '' }: { className?: string }) {
+export interface QuantizedLogoFieldProps {
+  className?: string;
+  title?: string;
+  subtitle?: string;
+}
+
+export function QuantizedLogoField({
+  className = '',
+  title = 'RoboChat',
+  subtitle = 'SECURE MESSAGING',
+}: QuantizedLogoFieldProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -62,9 +72,9 @@ export function QuantizedLogoField({ className = '' }: { className?: string }) {
       mask.textAlign = 'center';
       mask.textBaseline = 'middle';
       mask.font = `800 ${wordSize}px Inter, "Segoe UI", "Microsoft YaHei", sans-serif`;
-      mask.fillText('RoboChat', width / 2, height * 0.47);
+      mask.fillText(title, width / 2, height * 0.47);
       mask.font = `600 ${wordSize * 0.22}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-      mask.fillText('SECURE MESSAGING', width / 2, height * 0.62);
+      mask.fillText(subtitle, width / 2, height * 0.62);
 
       const data = mask.getImageData(0, 0, width, height).data;
       const step = Math.max(5, Math.round(width / 78));
@@ -206,7 +216,7 @@ export function QuantizedLogoField({ className = '' }: { className?: string }) {
       cv.removeEventListener('pointermove', handlePointerMove);
       cv.removeEventListener('pointerleave', handlePointerLeave);
     };
-  }, []);
+  }, [title, subtitle]);
 
   return (
     <canvas

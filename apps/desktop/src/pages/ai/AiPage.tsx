@@ -162,37 +162,37 @@ export function AiPage() {
   }
 
   return (
-    <div className="h-full overflow-y-auto app-background">
-      <div className="mx-auto flex min-h-full w-full max-w-4xl flex-col px-5 py-5">
-        <header className="mb-4 flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-900/70 px-5 py-4 backdrop-blur">
-          <div>
-            <h1 className="text-base font-semibold text-slate-100">AI 助手</h1>
-            <p className="mt-0.5 text-xs text-slate-500">
-              OpenAI-compatible · 当前模型：
-              {config.model || provider?.default_model || '服务端默认模型'}
-            </p>
-            {provider !== null ? (
-              <p className="mt-0.5 max-w-[36rem] truncate text-[11px] text-slate-600">
-                {provider.base_url}
-              </p>
-            ) : null}
-          </div>
+    <div className="rc-page flex h-full flex-col overflow-y-auto app-background">
+      <header className="qlf-topbar sticky top-0 z-20 flex items-center justify-between px-6 py-4">
+        <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <Button
-              variant="ghost"
-              className="text-xs"
-              onClick={() => setShowConfig((open) => !open)}
-            >
-              {showConfig ? '收起配置' : 'API 配置'}
-            </Button>
-            <Link
-              to="/chat"
-              className="rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 transition hover:border-indigo-400 hover:text-indigo-300"
-            >
-              返回聊天
-            </Link>
+            <span className="qlf-tag text-cyan-300">SEC-02 // NEURAL LINK</span>
+            <h1 className="text-base font-semibold text-slate-100">AI 助手</h1>
           </div>
-        </header>
+          <p className="mt-0.5 font-mono text-[11px] text-slate-400">
+            OpenAI-compatible · 当前模型：
+            {config.model || provider?.default_model || '服务端默认模型'}
+            {provider !== null ? ` · ${provider.base_url}` : ''}
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <Button
+            variant="secondary"
+            className="px-3 py-1.5 text-xs"
+            onClick={() => setShowConfig((open) => !open)}
+          >
+            {showConfig ? '收起配置' : 'API 配置'}
+          </Button>
+          <Link
+            to="/chat"
+            className="rounded-lg border border-slate-700/80 px-3 py-1.5 text-xs text-slate-300 transition hover:border-cyan-400/60 hover:text-cyan-200"
+          >
+            返回聊天
+          </Link>
+        </div>
+      </header>
+
+      <div className="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col px-6 py-5">
 
         {showConfig ? (
           <section className="mb-4 rounded-2xl border border-indigo-500/30 bg-slate-900/80 p-5">

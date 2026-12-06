@@ -68,14 +68,22 @@ export function ProfilePage() {
   }
 
   return (
-    <div className="flex h-full items-center justify-center app-background px-6">
-      <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900/70 p-6 shadow-2xl backdrop-blur">
-        <header className="mb-6 flex items-center justify-between">
-          <h1 className="text-lg font-semibold text-slate-100">个人主页</h1>
-          <Link to="/chat" className="text-xs text-indigo-300 transition hover:text-indigo-200">
-            返回聊天
-          </Link>
-        </header>
+    <div className="rc-page flex h-full flex-col overflow-y-auto app-background">
+      <header className="qlf-topbar sticky top-0 z-20 flex items-center justify-between px-6 py-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <span className="qlf-tag text-cyan-300">IDENTITY // PROFILE</span>
+            <h1 className="text-base font-semibold text-slate-100">个人主页</h1>
+          </div>
+          <p className="mt-0.5 text-xs text-slate-400">本机头像、昵称展示、账号标识与主题外观</p>
+        </div>
+        <Link to="/chat" className="text-xs text-cyan-300 transition hover:text-cyan-200">
+          返回聊天
+        </Link>
+      </header>
+
+      <div className="mx-auto flex w-full max-w-2xl flex-1 items-start justify-center p-6">
+        <div className="rc-card qlf-corners w-full rounded-2xl p-6 backdrop-blur">
 
         <div className="space-y-6">
           {/* 1. 头像 */}
@@ -197,6 +205,7 @@ export function ProfilePage() {
               </Button>
             )}
           </section>
+        </div>
         </div>
       </div>
     </div>

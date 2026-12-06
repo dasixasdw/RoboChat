@@ -64,7 +64,8 @@ export async function downloadFileByAddress(addressText: string): Promise<Downlo
   });
   return {
     blob: new Blob([plaintext.buffer as ArrayBuffer], {
-      type: address.contentType ?? 'application/octet-stream',
+      // 强制使用 octet-stream，不信任未进 AAD 的 URL #t= 片段 MIME
+      type: 'application/octet-stream',
     }),
     filename: address.name,
   };

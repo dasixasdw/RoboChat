@@ -221,6 +221,9 @@ export function markMessageRecalled(
     return {
       ...message,
       status: 'recalled',
+      kind: 'text' as const,
+      file: undefined,
+      image: undefined,
       content: RECALLED_PLACEHOLDER,
       decrypt_state: 'decrypted' as const,
       ciphertext: undefined,

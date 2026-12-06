@@ -95,6 +95,13 @@ services:
       # 过期文件后台清理（0=关闭）；单轮批量上限
       FILES_CLEANUP_INTERVAL_SECONDS: ${FILES_CLEANUP_INTERVAL_SECONDS:-3600}
       FILES_CLEANUP_BATCH_SIZE: ${FILES_CLEANUP_BATCH_SIZE:-200}
+      # Bot 内部运行与 root 管理员播种配置透传
+      AI_BOT_INTERNAL_TOKEN: ${AI_BOT_INTERNAL_TOKEN:-}
+      AI_BOT_AUTO_FINALIZE: ${AI_BOT_AUTO_FINALIZE:-true}
+      AI_BOT_REQUIRE_CONVERSATION_MEMBERSHIP: ${AI_BOT_REQUIRE_CONVERSATION_MEMBERSHIP:-true}
+      ROOT_SEED_ENABLED: ${ROOT_SEED_ENABLED:-true}
+      ROOT_USERNAME: ${ROOT_USERNAME:-root}
+      ROOT_PASSWORD_FILE: ${ROOT_PASSWORD_FILE:-/data/root-initial-password}
     volumes:
       - robochat_files_prod:/data
     ports:
@@ -123,7 +130,9 @@ services:
       TCP_TLS_CERT: /certs/server.crt
       TCP_TLS_KEY: /certs/server.key
     volumes:
-      - ./tls:/certs:ro
+      # 仅挂载服务端证书与私钥，绝不挂载含 ca.key 的整个 ./tls 目录进公网入口容器
+      - ./tls/server.crt:/certs/server.crt:ro
+      - ./tls/server.key:/certs/server.key:ro
     ports:
       # 客户端直连 TLS 端口；外网需安全组放行 8443
       - "${TCP_TLS_BIND_ADDR:-${BIND_ADDR:-127.0.0.1}}:8443:8443"

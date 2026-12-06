@@ -42,6 +42,7 @@ use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio::sync::{mpsc, Mutex};
 use tracing::{info, warn};
+use uuid::Uuid;
 
 /// 一个在线连接：连接序号 + 下行发送端
 type Connection = (u64, mpsc::UnboundedSender<String>);
@@ -338,10 +339,10 @@ async fn handle_message_send(
         .cloned()
         .unwrap_or(Value::Null);
 
-    if conversation_id.is_empty() || content.is_null() {
+    if conversation_id.is_empty() || Uuid::parse_str(conversation_id).is_err() || content.is_null() {
         let _ = tx.send(error_frame(
             "VALIDATION_ERROR",
-            "message.send 缺少 conversation_id 或 content",
+            "message.send 缺少合法的 conversation_id（UUID）或 content",
             reply_to,
         ));
         return;
@@ -445,7 +446,7 @@ async fn handle_message_read(
         .pointer("/data/last_read_seq")
         .and_then(Value::as_i64)
         .unwrap_or(0);
-    if conversation_id.is_empty() {
+    if conversation_id.is_empty() || Uuid::parse_str(conversation_id).is_err() {
         return;
     }
 
@@ -504,7 +505,7 @@ async fn forward_typing(
         .pointer("/data/conversation_id")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    if conversation_id.is_empty() {
+    if conversation_id.is_empty() || Uuid::parse_str(conversation_id).is_err() {
         return;
     }
     let payload = envelope(
@@ -529,6 +530,9 @@ async fn fetch_members(
     token: &str,
     conversation_id: &str,
 ) -> Result<Vec<String>, String> {
+    if Uuid::parse_str(conversation_id).is_err() {
+        return Err("invalid conversation_id".to_string());
+    }
     let response = state
         .http
         .get(format!(

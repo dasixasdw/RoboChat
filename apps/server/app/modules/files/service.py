@@ -186,6 +186,7 @@ class FileService:
         image_meta = self._normalize_image_meta(
             filename=name,
             content_type=resolved_content_type,
+            size=size,
             image_width=image_width,
             image_height=image_height,
             image_format=image_format,
@@ -235,6 +236,7 @@ class FileService:
         *,
         filename: str,
         content_type: str,
+        size: int,
         image_width: int | None,
         image_height: int | None,
         image_format: str | None,
@@ -242,6 +244,13 @@ class FileService:
         """校验客户端声明的图片元数据；非图片文件返回 None。"""
         if image_width is None and image_height is None and image_format is None:
             return None
+        if self._settings.image_max_bytes > 0 and size > self._settings.image_max_bytes:
+            raise AppError(
+                ErrorCode.PAYLOAD_TOO_LARGE,
+                f"图片体积超过上限（最大 {self._settings.image_max_bytes} 字节）",
+                status_code=413,
+                detail={"max_bytes": self._settings.image_max_bytes, "size": size},
+            )
         allowed_formats = {
             item.strip().lower()
             for item in self._settings.image_allowed_formats.split(",")
@@ -281,9 +290,14 @@ class FileService:
             raise ValidationError("独立传输的文件不属于任何会话")
         if record.message_id is not None:
             raise ValidationError("文件已关联消息")
+        await self._conversations.require_member(
+            user=user, conversation_id=record.conversation_id, action="message.send"
+        )
         message = await self._require_message(message_id)
         if message.conversation_id != record.conversation_id:
             raise ValidationError("消息与文件不属于同一会话")
+        if message.sender_type != "user" or message.sender_id != user.id:
+            raise ForbiddenError("只能将文件关联到自己发送的消息")
         await self._repo.set_message_id(record, message_id)
         await self._repo.commit()
         return FileOut.model_validate(record)
@@ -336,47 +350,50 @@ class FileService:
 
     async def list_files(self, *, user: User) -> FileListOut:
         records = await self._repo.list_by_owner(user.id)
+        total_bytes = await self._repo.sum_active_bytes(user.id)
         return FileListOut(
             items=[FileOut.model_validate(record) for record in records],
-            total_bytes=sum(record.size for record in records),
+            total_bytes=total_bytes,
             quota_bytes=self._settings.files_user_quota_bytes,
         )
 
     # ----------------------------------------------------------------- 维护
     async def delete(self, *, user: User, file_id: uuid.UUID) -> None:
-        """软删除文件行；物理对象在引用数为 0 时回收（缓存语义）。"""
+        """软删除文件行；先提交事务再复核引用数为 0 才回收物理对象，防止删传竞态与回滚丢文件。"""
         record = await self._repo.get_active(file_id)
         if record is None:
             raise NotFoundError("文件不存在")
         if record.owner_id != user.id:
             raise ForbiddenError("只能删除自己上传的文件")
 
+        storage_key = record.storage_key
         record.deleted_at = datetime.now(UTC)
-        await self._repo.flush()
-        remaining = await self._repo.count_active_by_storage_key(record.storage_key)
-        if remaining == 0:
-            await self._storage.delete(record.storage_key)
         await self._repo.commit()
+        remaining = await self._repo.count_active_by_storage_key(storage_key)
+        if remaining == 0:
+            await self._storage.delete(storage_key)
         logger.info("file_deleted", file_id=str(file_id), owner_id=str(user.id))
 
     async def cleanup_expired(self, *, limit: int = 200) -> int:
-        """回收过期文件：软删记录，引用计数归零时删除物理密文（M3-FILES-5）。
+        """回收过期文件：先提交软删记录，再复核引用计数归零后删除物理密文（M3-FILES-5）。
 
         由后台周期任务调用；返回本轮清理条数。
         """
         now = datetime.now(UTC)
         expired = await self._repo.list_expired(before=now, limit=limit)
-        cleaned = 0
+        if not expired:
+            return 0
+        candidate_keys: set[str] = set()
         for record in expired:
             record.deleted_at = now
-            await self._repo.flush()
-            remaining = await self._repo.count_active_by_storage_key(record.storage_key)
+            candidate_keys.add(record.storage_key)
+        await self._repo.commit()
+        for storage_key in candidate_keys:
+            remaining = await self._repo.count_active_by_storage_key(storage_key)
             if remaining == 0:
-                await self._storage.delete(record.storage_key)
-            cleaned += 1
-        if cleaned:
-            await self._repo.commit()
-            logger.info("files_cleanup", cleaned=cleaned)
+                await self._storage.delete(storage_key)
+        cleaned = len(expired)
+        logger.info("files_cleanup", cleaned=cleaned)
         return cleaned
 
     async def rotate_share(self, *, user: User, file_id: uuid.UUID) -> FileShareOut:

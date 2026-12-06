@@ -21,6 +21,7 @@ from app.modules.network.schemas import (
     NetworkServerOut,
 )
 from app.modules.realtime import Connection, ConnectionManager, get_connection_manager
+from app.modules.users import User
 
 
 def _to_datetime(timestamp: float) -> datetime:
@@ -58,9 +59,14 @@ class NetworkOverviewService:
         #: 默认读进程内全局连接表；测试可注入独立实例，避免用例间串场
         self._manager = manager or get_connection_manager()
 
-    async def overview(self) -> NetworkOverviewOut:
+    async def overview(self, *, viewer: User | None = None) -> NetworkOverviewOut:
         now = datetime.now(UTC)
         connections = list(self._manager.connections())
+        # 普通用户仅可查看自身连接，避免泄露其他在线用户的真实 IP/端口与流量明细；
+        # 管理员（is_superuser）或内部无 viewer 调用（单元测试）返回全站视图。
+        is_privileged = viewer is None or bool(viewer.is_superuser)
+        if viewer is not None and not is_privileged:
+            connections = [conn for conn in connections if conn.user_id == viewer.id]
         items = [_connection_out(connection) for connection in connections]
 
         hosts: dict[str, NetworkHostOut] = {}
@@ -87,7 +93,7 @@ class NetworkOverviewService:
                 uptime_seconds=max(0, int((now - self._started_at).total_seconds())),
                 http_port=None,
                 tcp_enabled=self._settings.tcp_enabled,
-                tcp_host=self._settings.tcp_host,
+                tcp_host=self._settings.tcp_host if is_privileged else None,
                 tcp_port=self._settings.tcp_port,
                 tcp_tls=self._settings.tcp_tls_terminated,
             ),

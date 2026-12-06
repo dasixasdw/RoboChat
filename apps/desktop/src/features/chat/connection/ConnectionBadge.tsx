@@ -40,10 +40,18 @@ export function ConnectionBadge({ status, rttMs }: ConnectionBadgeProps) {
       role="status"
       aria-label={ariaLabel}
       title={rtt === null ? undefined : `当前网络延迟约 ${rtt} ms（心跳往返）`}
-      className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-slate-700 bg-slate-900/70 px-2.5 py-1 text-xs"
+      className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-slate-700/70 bg-slate-900/75 px-2.5 py-1 text-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
     >
-      <span aria-hidden="true" className={`size-1.5 rounded-full ${meta.dotClass}`} />
-      <span className={`${textClass} tabular-nums`}>{label}</span>
+      <span
+        aria-hidden="true"
+        className={`qlf-signal qlf-signal--${status} ${status === 'online' ? 'qlf-signal-live' : ''}`}
+      >
+        <span className={`h-[4px] w-[1.5px] ${meta.dotClass}`} />
+        <span className={`h-[7px] w-[2px] ${meta.dotClass}`} />
+        <span className={`h-[10px] w-[2px] ${status === 'offline' ? 'bg-slate-700' : meta.dotClass}`} />
+        <span className={`h-[12px] w-[2.5px] ${status === 'online' ? meta.dotClass : 'bg-slate-700'}`} />
+      </span>
+      <span className={`${textClass} font-mono text-[11px] font-medium tabular-nums`}>{label}</span>
     </span>
   );
 }

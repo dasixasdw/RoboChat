@@ -14,27 +14,31 @@
 use std::path::PathBuf;
 
 /// 安装内置 CA；已存在时覆盖（幂等）。
+///
+/// 安全加固：始终只使用编译期 `include_bytes!` 内嵌的 CA 字节，绝不信任用户可写安装目录的外部文件；
+/// 并硬编码 `%SystemRoot%\System32\certutil.exe` 绝对路径防止 PATH 劫持。
 #[cfg(windows)]
 pub fn install_ca() -> Result<(), String> {
-    // 优先用随包分发的 CA 文件（安装包 resources），避免临时文件权限问题。
-    let (path, temporary) = match ca_file_path() {
-        Some(path) => (path, false),
-        None => {
-            let path = temp_ca_path();
-            std::fs::write(&path, include_bytes!("../certs/ca.crt"))
-                .map_err(|error| format!("写入临时 CA 失败: {error}"))?;
-            (path, true)
-        }
-    };
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-    let output = std::process::Command::new("certutil")
+    let path = temp_ca_path();
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .map_err(|error| format!("创建临时 CA 失败: {error}"))?;
+    std::io::Write::write_all(&mut file, include_bytes!("../certs/ca.crt"))
+        .map_err(|error| format!("写入临时 CA 失败: {error}"))?;
+    drop(file);
+
+    let output = std::process::Command::new(certutil_exe())
         .args(["-user", "-addstore", "-f", "Root"])
         .arg(&path)
+        .creation_flags(CREATE_NO_WINDOW)
         .output()
         .map_err(|error| format!("执行 certutil 失败: {error}"))?;
-    if temporary {
-        let _ = std::fs::remove_file(&path);
-    }
+    let _ = std::fs::remove_file(&path);
 
     if output.status.success() {
         Ok(())
@@ -51,13 +55,16 @@ pub fn install_ca() -> Result<(), String> {
 #[cfg(windows)]
 pub fn remove_ca() -> Result<(), String> {
     use sha1::{Digest, Sha1};
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
     let der = pem_to_der(include_bytes!("../certs/ca.crt"))?;
     let hash: [u8; 20] = Sha1::digest(&der).into();
     let hex: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
 
-    let output = std::process::Command::new("certutil")
+    let output = std::process::Command::new(certutil_exe())
         .args(["-user", "-delstore", "Root", &hex])
+        .creation_flags(CREATE_NO_WINDOW)
         .output()
         .map_err(|error| format!("执行 certutil 失败: {error}"))?;
 
@@ -78,30 +85,21 @@ pub fn remove_ca() -> Result<(), String> {
     Ok(())
 }
 
-/// 查找随包分发的 CA 文件：
-/// 1) 安装目录 `resources/certs/ca.crt`（Tauri bundle.resources）
-/// 2) 安装目录 `certs/ca.crt`
-/// 3) 开发态 `src-tauri/certs/ca.crt`
 #[cfg(windows)]
-fn ca_file_path() -> Option<PathBuf> {
-    let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            candidates.push(dir.join("resources").join("certs").join("ca.crt"));
-            candidates.push(dir.join("certs").join("ca.crt"));
-        }
-    }
-    candidates.push(
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("certs")
-            .join("ca.crt"),
-    );
-    candidates.into_iter().find(|path| path.exists())
+fn certutil_exe() -> PathBuf {
+    let root = std::env::var_os("SystemRoot")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    root.join("System32").join("certutil.exe")
 }
 
 #[cfg(windows)]
 fn temp_ca_path() -> PathBuf {
-    std::env::temp_dir().join(format!("robochat-ca-{}.crt", std::process::id()))
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    std::env::temp_dir().join(format!("robochat-ca-{}-{nanos}.crt", std::process::id()))
 }
 
 /// 启动兜底：失败只记日志，不阻塞应用（TCP 仍可用）。

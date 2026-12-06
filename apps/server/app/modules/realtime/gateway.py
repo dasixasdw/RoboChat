@@ -18,7 +18,7 @@ import asyncio
 import contextlib
 import time
 import uuid
-from typing import Literal
+from typing import Any, Literal
 
 import structlog
 from fastapi import WebSocket, WebSocketDisconnect
@@ -73,7 +73,9 @@ async def _close(transport: JsonTransport, code: int, reason: str) -> None:
         await transport.close(code=code, reason=reason)
 
 
-async def _load_authenticated_user(settings: Settings, token: str) -> UserOut:
+async def _load_authenticated_user(
+    settings: Settings, token: str
+) -> tuple[UserOut, uuid.UUID]:
     """校验 token 与登录会话，并加载用户资料（跨模块只走 service）。"""
     claims = decode_access_token(settings, token)
     async with get_sessionmaker()() as session:
@@ -82,7 +84,19 @@ async def _load_authenticated_user(settings: Settings, token: str) -> UserOut:
         if user.status != "active":
             msg = "用户不存在或已被禁用"
             raise AppError(ErrorCode.UNAUTHORIZED, msg, status_code=401)
-        return UserOut.model_validate(user)
+        return UserOut.model_validate(user), claims.session_id
+
+
+async def _load_active_session_user(
+    connection: Connection, settings: Settings, session: Any
+) -> Any:
+    """在长连接业务写操作前复核登录会话与账号状态，防止已吊销/禁用连接继续操作。"""
+    if connection.session_id is not None:
+        await IdentityService(session, settings).ensure_active_session(connection.session_id)
+    user = await UserService(session).get_by_id(connection.user_id)
+    if user.status != "active":
+        raise AppError(ErrorCode.UNAUTHORIZED, "用户不存在或已被禁用", status_code=401)
+    return user
 
 
 async def handle_connection(websocket: WebSocket, settings: Settings) -> None:
@@ -90,7 +104,7 @@ async def handle_connection(websocket: WebSocket, settings: Settings) -> None:
     await websocket.accept()
     client = getattr(websocket, "client", None)
     await run_transport_session(
-        WebSocketTransport(websocket),
+        WebSocketTransport(websocket, max_message_bytes=settings.ws_max_message_bytes),
         settings,
         transport_kind="ws",
         peer_ip=client.host if client is not None else None,
@@ -121,6 +135,10 @@ async def run_transport_session(
         return
     except (WebSocketDisconnect, asyncio.IncompleteReadError, ConnectionError):
         return
+    except (ValueError, KeyError):
+        await _safe_send(transport, dump(error_event(ErrorCode.VALIDATION_ERROR, "协议帧不合法")))
+        await _close(transport, WS_CLOSE_PROTOCOL_ERROR, "invalid frame")
+        return
     except RuntimeError:
         return
 
@@ -141,7 +159,7 @@ async def run_transport_session(
 
     # ---------------- 2. 鉴权 ----------------
     try:
-        user = await _load_authenticated_user(settings, event.data.token)
+        user, session_id = await _load_authenticated_user(settings, event.data.token)
     except TokenError as exc:
         await _safe_send(
             transport,
@@ -175,6 +193,7 @@ async def run_transport_session(
     connection = Connection(
         transport=transport,
         user_id=user.id,
+        session_id=session_id,
         send_timeout_seconds=settings.ws_send_timeout_seconds,
         transport_kind=transport_kind,
         peer_ip=peer_ip,
@@ -199,10 +218,21 @@ async def run_transport_session(
         await presence.set_online(user.id)
 
     # ---------------- 3. 事件循环 ----------------
+    idle_timeout = max(60.0, float(settings.presence_ttl_seconds) * 3.0)
     try:
         await connection.send_json(dump(auth_ok_event(user=user, settings=settings)))
         while True:
-            raw = await transport.receive_json()
+            try:
+                raw = await asyncio.wait_for(transport.receive_json(), timeout=idle_timeout)
+            except TimeoutError:
+                logger.info("ws_idle_timeout", user_id=str(user.id))
+                await _close(transport, 1001, "idle timeout")
+                break
+            except (ValueError, KeyError):
+                await connection.send_json(
+                    dump(error_event(ErrorCode.VALIDATION_ERROR, "协议帧不合法或超过大小上限"))
+                )
+                continue
             connection.record_inbound()
             await _dispatch(connection, raw, settings)
     except (WebSocketDisconnect, asyncio.IncompleteReadError, ConnectionError):
@@ -234,7 +264,7 @@ async def _mark_offline_if_last_connection(
 
 async def _safe_send(transport: JsonTransport, payload: dict[str, object]) -> None:
     with contextlib.suppress(Exception):
-        await transport.send_json(payload)
+        await asyncio.wait_for(transport.send_json(payload), timeout=5.0)
 
 
 async def _dispatch(connection: Connection, raw: object, settings: Settings) -> None:
@@ -318,12 +348,12 @@ async def _route(connection: Connection, event: ClientEventV1, settings: Setting
         return
     if isinstance(event, AICancelClientEvent):
         async with get_sessionmaker()() as session:
-            user = await UserService(session).get_by_id(connection.user_id)
+            user = await _load_active_session_user(connection, settings, session)
             await AIRunService(session, settings).cancel(user=user, run_id=event.data.run_id)
         return
     if isinstance(event, AIRetryClientEvent):
         async with get_sessionmaker()() as session:
-            user = await UserService(session).get_by_id(connection.user_id)
+            user = await _load_active_session_user(connection, settings, session)
             await AIRunService(session, settings).retry(
                 user=user, run_id=event.data.run_id, api_key=None
             )
@@ -340,7 +370,7 @@ async def _handle_message_send(
     data = event.data
 
     async with get_sessionmaker()() as session:
-        user = await UserService(session).get_by_id(connection.user_id)
+        user = await _load_active_session_user(connection, settings, session)
         outcome = await MessageService(session, settings).send(
             user=user,
             conversation_id=data.conversation_id,
@@ -382,7 +412,7 @@ async def _handle_message_read(
     """已读：委托 messages 服务推进游标；`receipt.read` 由 dispatcher 广播。"""
     data = event.data
     async with get_sessionmaker()() as session:
-        user = await UserService(session).get_by_id(connection.user_id)
+        user = await _load_active_session_user(connection, settings, session)
         await MessageService(session, settings).mark_read(
             user=user,
             conversation_id=data.conversation_id,
@@ -397,16 +427,16 @@ async def _handle_typing(
     settings: Settings,
 ) -> None:
     """输入中状态：成员校验 → start 限流 → 仅投递给会话其他成员（不落库）。"""
-    if state == "start":
-        _enforce_typing_rate(connection, conversation_id, settings)
-
     async with get_sessionmaker()() as session:
-        user = await UserService(session).get_by_id(connection.user_id)
+        user = await _load_active_session_user(connection, settings, session)
         service = ConversationService(session)
         await service.require_member(
             user=user, conversation_id=conversation_id, action="conversation.read"
         )
         member_ids = await service.get_user_member_ids(conversation_id)
+
+    if state == "start":
+        _enforce_typing_rate(connection, conversation_id, settings)
 
     targets = [member_id for member_id in member_ids if member_id != connection.user_id]
     if not targets:
@@ -439,6 +469,9 @@ def _enforce_typing_rate(
                 "输入状态更新过于频繁",
                 retry_after_ms=max(1, int(interval_ms - elapsed_ms)),
             )
+    if len(connection.typing_marks) >= 256 and conversation_id not in connection.typing_marks:
+        oldest_key = min(connection.typing_marks, key=connection.typing_marks.__getitem__)
+        connection.typing_marks.pop(oldest_key, None)
     connection.typing_marks[conversation_id] = now
 
 

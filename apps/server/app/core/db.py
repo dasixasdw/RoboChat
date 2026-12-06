@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import structlog
-from sqlalchemy import JSON, DateTime, MetaData, text
+from sqlalchemy import JSON, DateTime, MetaData, event, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Dialect
 from sqlalchemy.ext.asyncio import (
@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 from sqlalchemy.orm import DeclarativeBase
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.pool import NullPool, StaticPool
 from sqlalchemy.types import TypeDecorator
 
 from app.core.config import Settings
@@ -92,15 +92,29 @@ _sessionmaker: async_sessionmaker[AsyncSession] | None = None
 def _create_engine(settings: Settings) -> AsyncEngine:
     url = settings.database_url
     kwargs: dict[str, Any] = {"echo": settings.database_echo, "future": True}
-    if url.startswith("sqlite"):
-        # 内存库测试：所有会话共享同一连接
+    is_sqlite = url.startswith("sqlite")
+    is_sqlite_memory = is_sqlite and (":memory:" in url or url.rstrip("/") == "sqlite+aiosqlite:")
+    if is_sqlite:
         kwargs["connect_args"] = {"check_same_thread": False}
-        kwargs["poolclass"] = StaticPool
+        # 仅内存库使用 StaticPool；文件型 SQLite 用 NullPool 防并发事务冲突
+        kwargs["poolclass"] = StaticPool if is_sqlite_memory else NullPool
     else:
         kwargs["pool_pre_ping"] = True
         kwargs["pool_size"] = settings.database_pool_size
         kwargs["max_overflow"] = settings.database_max_overflow
-    return create_async_engine(url, **kwargs)
+    engine = create_async_engine(url, **kwargs)
+    if is_sqlite:
+        @event.listens_for(engine.sync_engine, "connect")
+        def _configure_sqlite(dbapi_connection: Any, _connection_record: Any) -> None:
+            cursor = dbapi_connection.cursor()
+            try:
+                cursor.execute("PRAGMA foreign_keys=ON")
+                if not is_sqlite_memory:
+                    cursor.execute("PRAGMA journal_mode=WAL")
+                    cursor.execute("PRAGMA busy_timeout=5000")
+            finally:
+                cursor.close()
+    return engine
 
 
 async def init_engine(settings: Settings) -> AsyncEngine:

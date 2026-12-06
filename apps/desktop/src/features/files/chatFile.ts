@@ -3,7 +3,14 @@ import { base64ToBytes, bytesToBase64, decryptFile, encryptFile, sha256Hex } fro
 import type { ChatFileMeta, ChatImageMeta } from '../chat/messages/types';
 
 import { apiClient } from '../auth/api';
-import { readImageDimensions, validateImageFile, type ImageFormat } from './image';
+import {
+  isImageFormat,
+  MIME_BY_FORMAT,
+  readImageDimensions,
+  SAFE_IMAGE_MIMES,
+  validateImageFile,
+  type ImageFormat,
+} from './image';
 
 /**
  * 会话内文件传输（M3-FILES-CHAT）客户端链路。
@@ -124,18 +131,24 @@ export function parseImagePayload(text: string): ChatImagePayload | null {
   ) {
     return null;
   }
+  const normalizedFormat = candidate.format.toLowerCase();
+  if (!isImageFormat(normalizedFormat)) return null;
+  const candidateMime = typeof candidate.mime === 'string' ? candidate.mime.toLowerCase() : '';
+  const safeMime = SAFE_IMAGE_MIMES.has(candidateMime)
+    ? candidateMime
+    : MIME_BY_FORMAT[normalizedFormat];
   return {
     t: IMAGE_PAYLOAD_TAG,
     fileId: candidate.fileId,
     name: candidate.name,
     size: typeof candidate.size === 'number' ? candidate.size : 0,
-    mime: typeof candidate.mime === 'string' ? candidate.mime : 'application/octet-stream',
+    mime: safeMime,
     k: candidate.k,
     iv: candidate.iv,
     sha256: typeof candidate.sha256 === 'string' ? candidate.sha256 : '',
     width: candidate.width,
     height: candidate.height,
-    format: candidate.format as ImageFormat,
+    format: normalizedFormat,
   };
 }
 
@@ -279,14 +292,15 @@ export async function downloadAndDecryptChatFile(
   deps: DownloadFileDeps = { downloadFile: (fileId) => apiClient.downloadFile(fileId) },
 ): Promise<Uint8Array> {
   const downloaded = await deps.downloadFile(meta.fileId);
-  if (downloaded.sha256 !== null && downloaded.sha256.length > 0) {
+  const hasServerSha = downloaded.sha256 !== null && downloaded.sha256.length > 0;
+  const hasMetaSha = meta.sha256 !== undefined && meta.sha256 !== null && meta.sha256.length > 0;
+  if (hasServerSha || hasMetaSha) {
     const actual = await sha256Hex(downloaded.data);
-    if (actual !== downloaded.sha256) {
+    // 强制校验 E2EE 信封内的 meta.sha256，防止不可信服务端用自造响应头绕过完整性校验
+    if (hasMetaSha && actual !== meta.sha256) {
       throw new Error('文件密文校验失败（可能被篡改）');
     }
-  } else if (meta.sha256 !== undefined && meta.sha256 !== null && meta.sha256.length > 0) {
-    const actual = await sha256Hex(downloaded.data);
-    if (actual !== meta.sha256) {
+    if (hasServerSha && actual !== downloaded.sha256) {
       throw new Error('文件密文校验失败（可能被篡改）');
     }
   }
@@ -305,7 +319,9 @@ export function saveFileBytes(bytes: Uint8Array, filename: string): void {
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  URL.revokeObjectURL(url);
+  globalThis.setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 1000);
 }
 
 /** 人类可读体积。 */

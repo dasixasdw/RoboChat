@@ -167,7 +167,17 @@ mod windows_support {
     /// 重置 WebView2 用户数据目录的 ACL：恢复继承（当前用户获得完全控制）并设置所有者。
     ///
     /// 仅在管理员令牌下调用（普通权限无法修改他人拥有的目录 ACL）。
+    /// 安全防护：拒绝重解析点/符号链接，硬编码 System32\icacls.exe 绝对路径并传 /L 防 Junction 提权。
     pub fn heal_webview_data_permissions(dir: &Path) -> Result<String, String> {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+
+        let meta = std::fs::symlink_metadata(dir)
+            .map_err(|error| format!("无法检查目标目录属性: {error}"))?;
+        if meta.file_type().is_symlink() || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+            return Err("拒绝修复符号链接或 NTFS Junction 目录的权限".to_string());
+        }
+
         let user = match std::env::var("USERDOMAIN") {
             Ok(domain) if !domain.is_empty() => {
                 format!("{domain}\\{}", std::env::var("USERNAME").unwrap_or_default())
@@ -178,23 +188,38 @@ mod windows_support {
             return Err("无法确定当前用户名".to_string());
         }
 
-        // 1) 恢复为继承父目录 ACL：%LOCALAPPDATA% 已授予当前用户完全控制，可去掉管理员专属 ACL
-        let reset = run_icacls(&[dir.as_os_str(), OsStr::new("/reset"), OsStr::new("/T"), OsStr::new("/C"), OsStr::new("/Q")])?;
-        // 2) 把所有者改为当前用户，避免之后普通权限再次无法写入
+        // 1) 恢复为继承父目录 ACL：加 /L 避免跟随子目录内的符号链接/Junction
+        let reset = run_icacls(&[
+            dir.as_os_str(),
+            OsStr::new("/reset"),
+            OsStr::new("/T"),
+            OsStr::new("/C"),
+            OsStr::new("/L"),
+            OsStr::new("/Q"),
+        ])?;
+        // 2) 把所有者改为当前用户，同样加 /L 防止 Junction 提权
         let owner = run_icacls(&[
             dir.as_os_str(),
             OsStr::new("/setowner"),
             OsStr::new(&user),
             OsStr::new("/T"),
             OsStr::new("/C"),
+            OsStr::new("/L"),
             OsStr::new("/Q"),
         ])?;
 
         Ok(format!("reset: {reset}; setowner: {owner}"))
     }
 
+    fn system32_exe(name: &str) -> std::path::PathBuf {
+        let root = std::env::var_os("SystemRoot")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"));
+        root.join("System32").join(name)
+    }
+
     fn run_icacls(args: &[&OsStr]) -> Result<String, String> {
-        let output = std::process::Command::new("icacls")
+        let output = std::process::Command::new(system32_exe("icacls.exe"))
             .args(args)
             .creation_flags(CREATE_NO_WINDOW)
             .output()

@@ -124,6 +124,47 @@ class UsageService:
             total_tokens=total,
         )
 
+    async def record_actual_and_check_quota(
+        self,
+        *,
+        user: User,
+        prompt_tokens: int,
+        completion_tokens: int,
+        bot_id: uuid.UUID | None = None,
+        conversation_id: uuid.UUID | None = None,
+        run_id: uuid.UUID | None = None,
+        provider: str = "",
+        model: str = "",
+    ) -> tuple[UsageRecord, bool]:
+        """无条件记录已实际产生的上游 token 消耗，并返回本次是否触发配额超限。
+
+        避免“剩余 1 token 时调用 LLM 后因超额 rollback 撤销记账、无限白嫖上游模型”的漏洞。
+        """
+        if prompt_tokens < 0 or completion_tokens < 0:
+            raise ValidationError("token 数不能为负")
+        total = prompt_tokens + completion_tokens
+        if total == 0:
+            raise ValidationError("token 用量不能为 0")
+
+        start, _end = month_period()
+        await self._repo.lock_user(user.id)
+        used = await self._repo.sum_tokens_since(user.id, start)
+        quota = self._settings.usage_monthly_token_quota
+        over_quota = quota > 0 and used + total > quota
+
+        record = await self._repo.add(
+            user_id=user.id,
+            bot_id=bot_id,
+            conversation_id=conversation_id,
+            run_id=run_id,
+            provider=provider,
+            model=model,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            total_tokens=total,
+        )
+        return record, over_quota
+
     # ----------------------------------------------------------------- 查询
     async def summary(self, user: User) -> UsageSummaryOut:
         start, end = month_period()

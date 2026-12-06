@@ -7,6 +7,7 @@ M1+：接入 Redis 后，跨实例投递通过 pub/sub 完成，本接口保持�
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 import uuid
 from collections import deque
@@ -16,6 +17,7 @@ from typing import Any
 
 import structlog
 
+from app.modules.realtime.protocol import WS_CLOSE_AUTH_FAILED, WS_CLOSE_SLOW_CONSUMER
 from app.modules.realtime.transport import JsonSender
 
 logger = structlog.get_logger(__name__)
@@ -26,11 +28,12 @@ class Connection:
     #: 传输实现：WebSocket 或自定义 TCP（只需实现 send_json）
     transport: JsonSender
     user_id: uuid.UUID
+    session_id: uuid.UUID | None = None
     connection_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     #: 各会话最近一次 typing.start 的时间戳（monotonic），用于限流；不落库
     typing_marks: dict[uuid.UUID, float] = field(default_factory=dict, repr=False)
     #: 入站事件时间戳（monotonic），用于 WS 频率限流（M3-OPS-5）
-    event_marks: deque[float] = field(default_factory=lambda: deque(maxlen=256), repr=False)
+    event_marks: deque[float] = field(default_factory=deque, repr=False)
     #: 单条发送超时；超时的慢消费者会被断开，避免阻塞广播
     send_timeout_seconds: float = 5.0
     # ---------------- 网络可视化元数据（M4-VIZ） ----------------
@@ -57,6 +60,14 @@ class Connection:
         self.events_out += 1
         self.last_seen_at = time.time()
         self._sync_transport_bytes()
+
+    async def close(self, code: int = 1000, reason: str = "") -> None:
+        """安全关闭底层传输连接（兼容测试中仅实现 send_json 的假对象）。"""
+        close_fn = getattr(self.transport, "close", None)
+        if close_fn is None:
+            return
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(close_fn(code=code, reason=reason), timeout=2.0)
 
     def record_inbound(self) -> None:
         """会话循环收到一帧：更新活动时间与计数（供网络可视化）。"""
@@ -152,7 +163,36 @@ class ConnectionManager:
                     connection_id=connection.connection_id,
                 )
                 self.unregister(connection)
+                await connection.close(WS_CLOSE_SLOW_CONSUMER, "slow consumer")
         return delivered
+
+    async def disconnect_session(
+        self, session_id: uuid.UUID, *, reason: str = "session revoked"
+    ) -> int:
+        """主动断开绑定到指定 AuthSession 的所有实时连接（登出 / 吊销）。"""
+        targets = [conn for conn in self.connections() if conn.session_id == session_id]
+        for conn in targets:
+            self.unregister(conn)
+            await conn.close(WS_CLOSE_AUTH_FAILED, reason)
+        return len(targets)
+
+    async def disconnect_user(
+        self,
+        user_id: uuid.UUID,
+        *,
+        exclude_session_id: uuid.UUID | None = None,
+        reason: str = "session replaced",
+    ) -> int:
+        """主动断开指定用户的实时连接（单端登录踢下线 / 禁用账号）。"""
+        targets = [
+            conn
+            for conn in list(self._connections.get(user_id, ()))
+            if exclude_session_id is None or conn.session_id != exclude_session_id
+        ]
+        for conn in targets:
+            self.unregister(conn)
+            await conn.close(WS_CLOSE_AUTH_FAILED, reason)
+        return len(targets)
 
     async def send_to_users(
         self,

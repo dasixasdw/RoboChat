@@ -56,98 +56,122 @@ export function LoginPage() {
 
   return (
     <div className="rc-page flex h-full items-center justify-center app-background px-6 py-10">
-      <div className="grid w-full max-w-5xl items-center gap-8 lg:grid-cols-[1.15fr_0.85fr]">
-        <section className="rc-card hidden h-[30rem] overflow-hidden rounded-2xl p-1 lg:block">
-          <div className="relative h-full overflow-hidden rounded-[15px] bg-slate-950/60">
+      <div className="grid w-full max-w-5xl items-stretch gap-6 lg:grid-cols-[1.2fr_0.8fr]">
+        <section className="rc-card qlf-corners hidden h-[32rem] overflow-hidden rounded-2xl p-1 lg:block">
+          <div className="qlf-grid-surface relative h-full overflow-hidden rounded-[15px] bg-slate-950/70">
+            <div className="qlf-scanline" aria-hidden="true" />
+            <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between p-5">
+              <span className="qlf-tag text-cyan-300/90">FIELD_NODE // 01</span>
+              <span className="qlf-tag text-indigo-300/90">TLS 1.3 · PQ-KEM</span>
+            </div>
             <QuantizedLogoField />
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between p-5">
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-end justify-between border-t border-slate-800/60 bg-slate-950/55 px-5 py-4 backdrop-blur-sm">
               <div>
-                <p className="font-mono text-[10px] tracking-[0.18em] text-cyan-300/80">QUANTIZED LINE FIELD</p>
-                <p className="mt-1 text-xs text-slate-400">移动指针 · 粒子扩散 / 重组</p>
+                <p className="font-mono text-[10px] tracking-[0.2em] text-cyan-300/90">
+                  QUANTIZED LINE FIELD
+                </p>
+                <p className="mt-1 text-xs text-slate-400">
+                  移动指针扰动四档量化线场 · 端到端加密通信底座
+                </p>
               </div>
-              <span className="font-mono text-[10px] text-slate-600">01 / 04</span>
+              <span className="font-mono text-[10px] tabular-nums text-slate-500">01 / 04</span>
             </div>
           </div>
         </section>
 
-        <div className="mx-auto w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900/70 p-8 shadow-2xl backdrop-blur">
-        <header className="mb-8 text-center">
-          <h1 className="text-2xl font-semibold tracking-tight text-white">{APP_NAME}</h1>
-          <p className="mt-2 text-sm text-slate-400">
-            {mode === 'login' ? '登录以继续你的会话' : '创建一个账号，开始聊天'}
-          </p>
-        </header>
+        <div className="rc-card qlf-corners mx-auto flex w-full max-w-md flex-col justify-center rounded-2xl p-8 backdrop-blur lg:h-[32rem]">
+          <header className="mb-6">
+            <div className="mb-3 flex items-center justify-between">
+              <span className="qlf-tag text-cyan-300/90">AUTH // ACCESS</span>
+              <div className="qlf-signal qlf-signal-live" aria-hidden="true">
+                <span className="h-[5px] w-[1.5px] bg-indigo-400/70" />
+                <span className="h-[8px] w-[2px] bg-indigo-300" />
+                <span className="h-[11px] w-[2px] bg-cyan-300" />
+                <span className="h-[7px] w-[2.5px] bg-cyan-400/80" />
+              </div>
+            </div>
+            <h1 className="text-2xl font-semibold tracking-tight text-white">{APP_NAME}</h1>
+            <p className="mt-1.5 text-sm text-slate-400">
+              {mode === 'login' ? '登录以继续你的加密会话' : '创建一个账号，开始聊天'}
+            </p>
+          </header>
 
-        <form className="space-y-4" onSubmit={handleSubmit}>
-          <label className="block">
-            <span className="mb-1.5 block text-xs font-medium text-slate-400">用户名</span>
-            <input
-              className="w-full rounded-lg border border-slate-700 bg-slate-950/60 px-3 py-2 text-sm text-slate-100 outline-none transition focus:border-indigo-400"
-              value={username}
-              onChange={(event) => setUsername(event.target.value)}
-              autoComplete="username"
-              placeholder="alice"
-              required
-              minLength={3}
-              maxLength={32}
-            />
-          </label>
-
-          {mode === 'register' ? (
+          <form className="space-y-4" onSubmit={handleSubmit}>
             <label className="block">
-              <span className="mb-1.5 block text-xs font-medium text-slate-400">
-                昵称（可选）
+              <span className="mb-1.5 block font-mono text-[11px] uppercase tracking-wider text-slate-400">
+                用户名
               </span>
               <input
-                className="w-full rounded-lg border border-slate-700 bg-slate-950/60 px-3 py-2 text-sm text-slate-100 outline-none transition focus:border-indigo-400"
-                value={displayName}
-                onChange={(event) => setDisplayName(event.target.value)}
-                maxLength={64}
-                placeholder="Alice"
+                className="qlf-input w-full rounded-lg px-3 py-2 text-sm"
+                value={username}
+                onChange={(event) => setUsername(event.target.value)}
+                autoComplete="username"
+                placeholder="alice"
+                required
+                minLength={3}
+                maxLength={32}
               />
             </label>
-          ) : null}
 
-          <label className="block">
-            <span className="mb-1.5 block text-xs font-medium text-slate-400">密码</span>
-            <input
-              className="w-full rounded-lg border border-slate-700 bg-slate-950/60 px-3 py-2 text-sm text-slate-100 outline-none transition focus:border-indigo-400"
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-              placeholder="至少 8 位"
-              required
-              minLength={8}
-              maxLength={128}
-            />
-          </label>
+            {mode === 'register' ? (
+              <label className="block">
+                <span className="mb-1.5 block font-mono text-[11px] uppercase tracking-wider text-slate-400">
+                  昵称（可选）
+                </span>
+                <input
+                  className="qlf-input w-full rounded-lg px-3 py-2 text-sm"
+                  value={displayName}
+                  onChange={(event) => setDisplayName(event.target.value)}
+                  maxLength={64}
+                  placeholder="Alice"
+                />
+              </label>
+            ) : null}
 
-          {error !== null ? (
-            <p className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
-              {error}
-            </p>
-          ) : null}
+            <label className="block">
+              <span className="mb-1.5 block font-mono text-[11px] uppercase tracking-wider text-slate-400">
+                密码
+              </span>
+              <input
+                className="qlf-input w-full rounded-lg px-3 py-2 text-sm"
+                type="password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                placeholder="至少 8 位"
+                required
+                minLength={8}
+                maxLength={128}
+              />
+            </label>
 
-          <Button type="submit" loading={busy} className="w-full">
-            {mode === 'login' ? '登录' : '注册并登录'}
-          </Button>
-        </form>
+            {error !== null ? (
+              <p className="rounded-lg border border-red-500/35 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+                {error}
+              </p>
+            ) : null}
 
-        <div className="mt-6 flex items-center justify-between text-xs text-slate-500">
-          <button
-            type="button"
-            className="text-indigo-300 transition hover:text-indigo-200"
-            onClick={() => {
-              setMode(mode === 'login' ? 'register' : 'login');
-              setError(null);
-            }}
-          >
-            {mode === 'login' ? '没有账号？注册' : '已有账号？登录'}
-          </button>
-          <span title={API_BASE_URL}>服务端：{API_BASE_URL.replace(/^https?:\/\//, '')}</span>
+            <Button type="submit" loading={busy} className="w-full py-2.5">
+              {mode === 'login' ? '登录' : '注册并登录'}
+            </Button>
+          </form>
+
+          <div className="mt-6 flex items-center justify-between border-t border-slate-800/80 pt-4 text-xs text-slate-500">
+            <button
+              type="button"
+              className="text-cyan-300 transition hover:text-cyan-200"
+              onClick={() => {
+                setMode(mode === 'login' ? 'register' : 'login');
+                setError(null);
+              }}
+            >
+              {mode === 'login' ? '没有账号？注册' : '已有账号？登录'}
+            </button>
+            <span className="font-mono text-[11px]" title={API_BASE_URL}>
+              服务端：{API_BASE_URL.replace(/^https?:\/\//, '')}
+            </span>
+          </div>
         </div>
-      </div>
       </div>
     </div>
   );

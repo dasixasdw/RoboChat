@@ -265,7 +265,7 @@ describe('Bot 会话接收者（M2-AI）', () => {
     await expect(decryptMessageContent(envelope, 'bob')).resolves.toBe('bot 消息');
   });
 
-  it('纯人类会话仍使用默认算法（ML-KEM-512）', async () => {
+  it('纯人类会话默认使用最高强度算法（X25519-ML-KEM-1024）', async () => {
     e2eeMock.getE2eeClient.mockImplementation((userId: string) =>
       userId === 'alice' ? alice : bob,
     );
@@ -280,7 +280,7 @@ describe('Bot 会话接收者（M2-AI）', () => {
 
     const envelope = await encryptMessageForSend('hi', 'c1', 'alice');
 
-    expect(envelope.alg).toContain('ML-KEM-512');
+    expect(envelope.alg).toContain('X25519+ML-KEM-1024');
   });
 
   it('Bot 解绑后不再作为接收者', async () => {
@@ -311,7 +311,14 @@ describe('Bot 会话接收者（M2-AI）', () => {
     const envelope = await encryptMessageForSend('无 bot', 'g1', 'alice');
 
     expect(Object.keys(envelope.keys).sort()).toEqual(['alice', 'bob']);
-    expect(envelope.alg).toContain('ML-KEM-512');
+    expect(envelope.alg).toContain('X25519+ML-KEM-1024');
+  });
+
+  it('开启 E2EE 时拒绝 v=0 明文信封静默降级', async () => {
+    e2eeMock.getE2eeClient.mockReturnValue(bob);
+    await expect(
+      decryptMessageContent({ v: 0, alg: 'NONE', body: { text: 'forged' }, keys: {} }, 'bob'),
+    ).rejects.toThrow(/拒绝静默降级/);
   });
 });
 

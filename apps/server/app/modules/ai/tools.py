@@ -378,21 +378,59 @@ _BINOPS: dict[type[ast.operator], Any] = {
 }
 
 
+_CALC_MAX_EXPR_LEN = 256
+_CALC_MAX_NODES = 64
+_CALC_MAX_DEPTH = 16
+_CALC_MAX_POW_EXP = 1000
+_CALC_MAX_POW_BASE = 1_000_000
+_CALC_MAX_MAGNITUDE = 1e100
+
+
 def _safe_eval(expression: str) -> int | float:
-    def walk(node: ast.AST) -> int | float:
+    if len(expression) > _CALC_MAX_EXPR_LEN:
+        raise ValueError("expression too long")
+
+    nodes = 0
+
+    def _check_magnitude(value: int | float) -> int | float:
+        if isinstance(value, bool):
+            raise ValueError("boolean not allowed")
+        if abs(value) > _CALC_MAX_MAGNITUDE:
+            raise ValueError("numeric overflow")
+        return value
+
+    def walk(node: ast.AST, depth: int) -> int | float:
+        nonlocal nodes
+        nodes += 1
+        if nodes > _CALC_MAX_NODES or depth > _CALC_MAX_DEPTH:
+            raise ValueError("expression too complex")
         if isinstance(node, ast.Expression):
-            return walk(node.body)
-        if isinstance(node, ast.Constant) and isinstance(node.value, int | float):
-            return node.value
+            return walk(node.body, depth + 1)
+        if (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, int | float)
+            and not isinstance(node.value, bool)
+        ):
+            return _check_magnitude(node.value)
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.UAdd | ast.USub):
-            value = walk(node.operand)
-            return value if isinstance(node.op, ast.UAdd) else -value
+            value = walk(node.operand, depth + 1)
+            return _check_magnitude(value if isinstance(node.op, ast.UAdd) else -value)
         if isinstance(node, ast.BinOp) and type(node.op) in _BINOPS:
-            return _BINOPS[type(node.op)](walk(node.left), walk(node.right))
+            left = walk(node.left, depth + 1)
+            right = walk(node.right, depth + 1)
+            if isinstance(node.op, ast.Pow):
+                if abs(right) > _CALC_MAX_POW_EXP or abs(left) > _CALC_MAX_POW_BASE:
+                    raise ValueError("exponent or base out of range")
+                if left < 0 and isinstance(right, float) and not right.is_integer():
+                    raise ValueError("complex result not supported")
+            result = _BINOPS[type(node.op)](left, right)
+            if isinstance(result, complex):
+                raise ValueError("complex result not supported")
+            return _check_magnitude(result)
         raise ValueError("unsupported expression")
 
     tree = ast.parse(expression, mode="eval")
-    result = walk(tree)
+    result = walk(tree, 0)
     if isinstance(result, float) and result.is_integer():
         return int(result)
     return result

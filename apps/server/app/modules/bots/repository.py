@@ -32,6 +32,15 @@ class BotRepository:
     async def get_bot(self, bot_id: uuid.UUID) -> Bot | None:
         return await self._session.get(Bot, bot_id)
 
+    async def lock_bot(self, bot_id: uuid.UUID) -> Bot | None:
+        """加行锁串行化 Bot 密钥轮换等并发写操作（PostgreSQL FOR UPDATE）。"""
+        statement = (
+            select(Bot)
+            .where(Bot.id == bot_id, Bot.deleted_at.is_(None))
+            .with_for_update()
+        )
+        return (await self._session.execute(statement)).scalar_one_or_none()
+
     async def list_by_ids(self, bot_ids: list[uuid.UUID]) -> list[Bot]:
         if not bot_ids:
             return []

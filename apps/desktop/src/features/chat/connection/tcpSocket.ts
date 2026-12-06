@@ -31,7 +31,7 @@ export class TcpSocket implements WebSocketLike {
 
   private async start(): Promise<void> {
     try {
-      this.unlisteners = await Promise.all([
+      const unlisteners = await Promise.all([
         listen('tcp://open', () => {
           if (this.disposed) return;
           this.readyState = READY_OPEN;
@@ -45,6 +45,12 @@ export class TcpSocket implements WebSocketLike {
           this.finish(String(event.payload ?? '连接已断开'));
         }),
       ]);
+      this.unlisteners = unlisteners;
+      // 若在异步 listen 期间已被 close()，立刻释放监听器且不再发起 tcp_connect
+      if (this.disposed) {
+        this.release();
+        return;
+      }
       await invoke('tcp_connect', { url: this.url, tls: this.tls });
     } catch (error) {
       this.onerror?.(error);

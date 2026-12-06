@@ -134,68 +134,88 @@ export function Composer({
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
       data-dragging={dragging ? 'true' : 'false'}
-      className={`flex items-end gap-2 rounded-xl border bg-slate-900/70 p-2 transition ${
-        dragging ? 'border-indigo-400 bg-indigo-500/10' : 'border-slate-700'
-      } focus-within:border-indigo-400`}
+      className={`relative flex flex-col gap-1.5 rounded-xl border bg-slate-950/75 p-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] backdrop-blur transition ${
+        dragging
+          ? 'border-dashed border-cyan-400 bg-cyan-500/10 shadow-[0_0_24px_-8px_rgba(34,211,238,0.55)]'
+          : 'border-slate-700/75 focus-within:border-cyan-400/70 focus-within:shadow-[0_0_0_3px_rgba(34,211,238,0.12)]'
+      }`}
     >
-      {onFiles !== undefined ? (
-        <>
-          <input
-            ref={inputRef}
-            type="file"
-            multiple
-            className="hidden"
-            data-testid="composer-file-input"
-            onChange={handleFileChange}
-          />
-          <button
-            type="button"
-            onClick={pickFiles}
-            disabled={disabled}
-            aria-label="添加文件"
-            title="发送文件"
-            className="mb-0.5 grid size-9 shrink-0 place-items-center rounded-lg border border-slate-700 text-lg leading-none text-slate-300 transition hover:border-indigo-400 hover:text-indigo-300 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            +
-          </button>
-        </>
-      ) : null}
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <div
-          role="separator"
-          aria-label="拖动调整输入框高度"
-          title="上下拖动调整高度"
-          onMouseDown={handleResizeStart}
-          className="h-1.5 w-full shrink-0 cursor-ns-resize rounded-full bg-slate-700/50 transition hover:bg-slate-600"
-        />
-        <textarea
-          value={value}
-          onChange={handleChange}
-          onKeyDown={handleKeyDown}
-          onCompositionStart={() => setComposing(true)}
-          onCompositionEnd={() => setComposing(false)}
-          disabled={disabled}
-          maxLength={maxLength}
-          placeholder={placeholder}
-          rows={1}
-          style={{ height: `${height}px` }}
-          className="w-full resize-none bg-transparent px-2 py-1.5 text-sm text-slate-100 outline-none placeholder:text-slate-500 disabled:cursor-not-allowed disabled:text-slate-500"
-        />
-        {maxLength !== undefined ? (
-          <span className="self-end px-1 text-[11px] tabular-nums text-slate-500">
-            {value.length} / {maxLength}
-          </span>
-        ) : null}
-      </div>
-      <Button
-        type="button"
-        variant="primary"
-        disabled={!canSend}
-        onClick={send}
-        className="shrink-0"
+      <div
+        role="separator"
+        aria-label="拖动调整输入框高度"
+        title="上下拖动调整高度"
+        onMouseDown={handleResizeStart}
+        className="group flex h-2 w-full shrink-0 cursor-ns-resize items-center justify-center"
       >
-        发送
-      </Button>
+        <span className="h-1 w-12 rounded-full bg-slate-700/70 transition group-hover:w-20 group-hover:bg-cyan-400/70" />
+      </div>
+
+      <div className="flex items-end gap-2">
+        {onFiles !== undefined ? (
+          <>
+            <input
+              ref={inputRef}
+              type="file"
+              multiple
+              className="hidden"
+              data-testid="composer-file-input"
+              onChange={handleFileChange}
+            />
+            <button
+              type="button"
+              onClick={pickFiles}
+              disabled={disabled}
+              aria-label="添加文件"
+              title="发送加密文件或图片"
+              className="mb-0.5 grid size-9 shrink-0 place-items-center rounded-lg border border-slate-700/80 bg-slate-900/70 text-lg leading-none text-slate-300 transition hover:border-cyan-400/60 hover:bg-cyan-500/10 hover:text-cyan-200 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              +
+            </button>
+          </>
+        ) : null}
+
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <textarea
+            value={value}
+            onChange={handleChange}
+            onKeyDown={handleKeyDown}
+            onCompositionStart={() => setComposing(true)}
+            onCompositionEnd={() => setComposing(false)}
+            disabled={disabled}
+            maxLength={maxLength}
+            placeholder={placeholder}
+            rows={1}
+            style={{ height: `${height}px` }}
+            className="w-full resize-none bg-transparent px-1.5 py-1 text-sm leading-relaxed text-slate-100 outline-none placeholder:text-slate-500 focus:shadow-none disabled:cursor-not-allowed disabled:text-slate-500"
+          />
+          <div className="flex items-center justify-between px-1.5">
+            <span className="hidden items-center gap-1.5 text-[10px] text-slate-500 sm:inline-flex">
+              <span className="qlf-kbd">Enter</span> 发送
+              <span className="text-slate-700">·</span>
+              <span className="qlf-kbd">Shift+Enter</span> 换行
+            </span>
+            {maxLength !== undefined ? (
+              <span
+                className={`ml-auto font-mono text-[10px] tabular-nums ${
+                  value.length >= maxLength * 0.9 ? 'text-amber-300' : 'text-slate-500'
+                }`}
+              >
+                {value.length} / {maxLength}
+              </span>
+            ) : null}
+          </div>
+        </div>
+
+        <Button
+          type="button"
+          variant="primary"
+          disabled={!canSend}
+          onClick={send}
+          className="mb-0.5 shrink-0 px-4 py-2 text-xs font-semibold tracking-wide"
+        >
+          发送
+        </Button>
+      </div>
     </div>
   );
 }

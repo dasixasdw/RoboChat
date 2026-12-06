@@ -115,6 +115,7 @@ async def download_file(
         headers={
             "Content-Disposition": _content_disposition(record.filename),
             "Content-Length": str(record.size),
+            "X-Content-Type-Options": "nosniff",
             "X-Robochat-File-Sha256": record.ciphertext_sha256,
             "X-Robochat-File-Name": urllib.parse.quote(record.filename, safe=""),
             "Cache-Control": "private, no-store",

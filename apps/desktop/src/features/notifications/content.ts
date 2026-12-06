@@ -8,7 +8,7 @@
  * - 正文做空白折叠与截断，避免通知里出现换行撑长或多行刷屏。
  */
 
-import { parseFilePayload } from '../files/chatFile';
+import { parseFilePayload, parseImagePayload } from '../files/chatFile';
 
 /** 摘要最大字符数（Windows/macOS 通知正文都会截断，主动截更可控）。 */
 export const MAX_PREVIEW_CHARS = 60;
@@ -41,8 +41,14 @@ export function buildNotificationBody(options: NotificationBodyOptions): string 
   const { plaintext, senderName, isGroup } = options;
   if (plaintext === null) return FALLBACK_BODY;
 
-  const file = parseFilePayload(plaintext);
-  const summary = file !== null ? `[文件] ${file.name}` : summarizePlaintext(plaintext);
+  const image = parseImagePayload(plaintext);
+  const file = image === null ? parseFilePayload(plaintext) : null;
+  const summary =
+    image !== null
+      ? '[图片]'
+      : file !== null
+        ? `[文件] ${file.name}`
+        : summarizePlaintext(plaintext);
   if (summary === null) return FALLBACK_BODY;
 
   const name = senderName.trim();

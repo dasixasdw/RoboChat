@@ -73,6 +73,28 @@ class IdentityRepository:
         session.refresh_token_hash = new_hash
         session.last_seen_at = datetime.now(UTC)
 
+    async def rotate_refresh_token_atomic(
+        self,
+        *,
+        session_id: uuid.UUID,
+        old_hash: str,
+        new_hash: str,
+    ) -> bool:
+        """原子 CAS 轮换 refresh token，防止并发刷新复用同一旧令牌。"""
+        now = datetime.now(UTC)
+        result = await self._session.execute(
+            update(AuthSession)
+            .where(
+                AuthSession.id == session_id,
+                AuthSession.refresh_token_hash == old_hash,
+                AuthSession.revoked_at.is_(None),
+                AuthSession.expires_at > now,
+            )
+            .values(refresh_token_hash=new_hash, last_seen_at=now)
+            .execution_options(synchronize_session=False)
+        )
+        return int(getattr(result, "rowcount", 0) or 0) == 1
+
     async def revoke_session(self, session: AuthSession) -> None:
         session.revoked_at = datetime.now(UTC)
 

@@ -7,12 +7,21 @@
 package main
 
 import (
+	"context"
 	"crypto/tls"
 	"io"
 	"log"
 	"net"
 	"os"
+	"sync"
 	"time"
+)
+
+const (
+	handshakeTimeout = 10 * time.Second
+	dialTimeout      = 10 * time.Second
+	keepAlivePeriod  = 30 * time.Second
+	maxConnections   = 2048
 )
 
 func env(key, fallback string) string {
@@ -35,26 +44,45 @@ func newTLSConfig(certFile, keyFile string) (*tls.Config, error) {
 	}, nil
 }
 
-func proxy(client net.Conn, upstream string) {
-	defer client.Close()
+func proxy(rawConn net.Conn, config *tls.Config, upstream string) {
+	defer rawConn.Close()
 
-	server, err := net.DialTimeout("tcp", upstream, 10*time.Second)
+	if tcpConn, ok := rawConn.(*net.TCPConn); ok {
+		_ = tcpConn.SetKeepAlive(true)
+		_ = tcpConn.SetKeepAlivePeriod(keepAlivePeriod)
+	}
+
+	// 先完成带超时的 TLS 握手，再连接上游，防止空 TCP 连接耗尽内部 server:8001 槽位（Slowloris DoS）
+	client := tls.Server(rawConn, config)
+	ctx, cancel := context.WithTimeout(context.Background(), handshakeTimeout)
+	err := client.HandshakeContext(ctx)
+	cancel()
+	if err != nil {
+		log.Printf("tls handshake failed from %s: %v", rawConn.RemoteAddr(), err)
+		return
+	}
+
+	dialer := &net.Dialer{Timeout: dialTimeout, KeepAlive: keepAlivePeriod}
+	server, err := dialer.Dial("tcp", upstream)
 	if err != nil {
 		log.Printf("upstream dial failed: %v", err)
 		return
 	}
 	defer server.Close()
 
-	done := make(chan struct{}, 2)
+	var wg sync.WaitGroup
+	wg.Add(2)
 	go func() {
+		defer wg.Done()
 		_, _ = io.Copy(server, client)
-		done <- struct{}{}
+		_ = server.Close()
 	}()
 	go func() {
+		defer wg.Done()
 		_, _ = io.Copy(client, server)
-		done <- struct{}{}
+		_ = client.Close()
 	}()
-	<-done
+	wg.Wait()
 }
 
 func main() {
@@ -70,19 +98,29 @@ func main() {
 		logger.Fatalf("load cert failed: %v", err)
 	}
 
-	listener, err := tls.Listen("tcp", listen, config)
+	listener, err := net.Listen("tcp", listen)
 	if err != nil {
 		logger.Fatalf("listen %s failed: %v", listen, err)
 	}
 	defer listener.Close()
-	logger.Printf("listening on %s (TLS1.3, X25519MLKEM768 -> %s)", listen, upstream)
+	logger.Printf("listening on %s (TLS1.3, X25519MLKEM768 -> %s, max_conns=%d)", listen, upstream, maxConnections)
 
+	sem := make(chan struct{}, maxConnections)
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
 			logger.Printf("accept failed: %v", err)
 			continue
 		}
-		go proxy(conn, upstream)
+		select {
+		case sem <- struct{}{}:
+			go func(c net.Conn) {
+				defer func() { <-sem }()
+				proxy(c, config, upstream)
+			}(conn)
+		default:
+			logger.Printf("connection limit reached (%d), rejecting %s", maxConnections, conn.RemoteAddr())
+			_ = conn.Close()
+		}
 	}
 }

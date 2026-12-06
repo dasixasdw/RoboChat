@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import asyncio
 import os
-import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, runtime_checkable
@@ -57,9 +56,15 @@ class LocalDiskStorage:
         self._root.mkdir(parents=True, exist_ok=True)
 
     def _resolve(self, key: str) -> Path:
+        if not key or not key.strip():
+            msg = "非法的存储 key（不能为空）"
+            raise ValueError(msg)
+        if Path(key).is_absolute():
+            msg = "非法的存储 key（不允许绝对路径）"
+            raise ValueError(msg)
         candidate = (self._root / key).resolve()
         root = self._root.resolve()
-        if root not in candidate.parents and candidate != root:
+        if candidate == root or root not in candidate.parents:
             msg = "非法的存储 key（路径穿越）"
             raise ValueError(msg)
         return candidate
@@ -81,8 +86,6 @@ class LocalDiskStorage:
         path = self._resolve(key)
         if path.is_file():
             await asyncio.to_thread(path.unlink)
-        elif path.is_dir():
-            await asyncio.to_thread(shutil.rmtree, path)
 
     async def exists(self, key: str) -> bool:
         return await asyncio.to_thread(self._resolve(key).exists)

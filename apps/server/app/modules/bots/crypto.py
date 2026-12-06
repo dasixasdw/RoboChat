@@ -26,7 +26,7 @@ import structlog
 
 from app.core.config import Settings, get_settings
 from app.core.db import session_scope
-from app.core.e2ee import E2eeError, EncryptRecipient, encrypt_message
+from app.core.e2ee import E2eeError, EncryptRecipient, encrypt_message, parse_public_key_bundle
 from app.core.errors import ForbiddenError, NotFoundError
 from app.modules.ai import AIRunMessage, BotContextItem
 from app.modules.bots.key_service import BotKeyError
@@ -81,13 +81,33 @@ class BotCryptoAdapter:
             member_ids = await ConversationService(session).get_user_member_ids(conversation_id)
             users = UserService(session)
             recipients: list[EncryptRecipient] = []
+            seen_ids: set[str] = set()
             for member_id in member_ids:
                 user = await users.find_by_id(member_id)
                 if user is None or not user.public_key:
                     continue
-                recipients.append(EncryptRecipient(str(member_id), user.public_key))
+                try:
+                    bundle = parse_public_key_bundle(user.public_key)
+                except E2eeError:
+                    continue
+                if _KEM_ID not in bundle:
+                    continue
+                uid = str(member_id)
+                if uid not in seen_ids:
+                    recipients.append(EncryptRecipient(uid, user.public_key))
+                    seen_ids.add(uid)
             if not recipients:
                 return None
+            # 同时为 Bot 自身公钥包裹一份 DEK，确保后续多轮对话 Bot 能解密自己的历史回复
+            bot_uid = str(bot_id)
+            if bot_uid not in seen_ids:
+                try:
+                    bot_pk = await BotService(session, self._settings).get_public_key(bot_id)
+                    bot_bundle = parse_public_key_bundle(bot_pk.public_key)
+                    if _KEM_ID in bot_bundle:
+                        recipients.append(EncryptRecipient(bot_uid, bot_pk.public_key))
+                except (NotFoundError, E2eeError):
+                    pass
             try:
                 envelope = encrypt_message(plaintext, recipients, _KEM_ID)
             except (E2eeError, ValueError) as exc:

@@ -665,7 +665,9 @@ class AIRunWorker:
             )
             if user is not None:
                 try:
-                    await UsageService(session, self._settings).record(
+                    _usage_record, over_quota = await UsageService(
+                        session, self._settings
+                    ).record_actual_and_check_quota(
                         user=user,
                         prompt_tokens=tokens_in,
                         completion_tokens=tokens_out,
@@ -682,8 +684,38 @@ class AIRunWorker:
                         status="failed",
                         code=exc.code,
                         message=exc.message,
-                        partial=result.content,
+                        partial="",
                         clear_secrets=True,
+                    )
+                    return
+                if over_quota:
+                    # 本次实际消耗已无条件落库记账；标记 run 失败且不回传生成内容，防止白嫖
+                    run.status = "failed"
+                    run.attempt = state.attempt
+                    run.provider = result.provider
+                    run.model = result.model
+                    run.tokens_in = tokens_in
+                    run.tokens_out = tokens_out
+                    run.error_code = ErrorCode.QUOTA_EXCEEDED
+                    run.error_message = "本月 AI token 配额不足"
+                    run.finished_at = datetime.now(UTC)
+                    run.input_ciphertext = None
+                    run.api_key_ciphertext = None
+                    await session.commit()
+                    clear_cancel(state.id)
+                    await self._publish(
+                        DomainEvent(
+                            event_type=EVENT_AI_FAILED,
+                            payload=AIFailedPayload(
+                                run_id=state.id,
+                                conversation_id=state.conversation_id,
+                                draft_id=state.draft_id,
+                                error_code=ErrorCode.QUOTA_EXCEEDED,
+                                error_message="本月 AI token 配额不足",
+                                partial="",
+                                recipient_ids=state.recipients,
+                            ),
+                        )
                     )
                     return
             run.status = "awaiting_finalize"

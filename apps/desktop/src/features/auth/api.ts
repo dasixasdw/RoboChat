@@ -43,6 +43,18 @@ export async function logout(): Promise<void> {
     // 服务端不可达也要清理本地登录态
   } finally {
     useAuthStore.getState().clear();
+    // 登出后清理所有跨账号敏感内存态（连接、E2EE 客户端、文件密钥环、Query 缓存）
+    const [{ stopRuntime }, { resetE2ee }, { resetFileKeyring }, { clearQueryCache }] =
+      await Promise.all([
+        import('../chat/connection/runtimeManager'),
+        import('../e2ee/e2eeManager'),
+        import('../files/keyring'),
+        import('../../app/queryClient'),
+      ]);
+    stopRuntime();
+    resetE2ee();
+    resetFileKeyring();
+    clearQueryCache();
     // 隐私要求：登出后必须确认安全存储里的会话已删除，不能只改内存
     await flushAuthPersistence();
   }

@@ -85,7 +85,10 @@ export function NetworkPage({
   loadOverview,
   refreshMs = DEFAULT_REFRESH_MS,
 }: NetworkPageProps = {}) {
-  const doLoad = loadOverview ?? (() => apiClient.getNetworkOverview());
+  const doLoad = useMemo(
+    () => loadOverview ?? (() => apiClient.getNetworkOverview()),
+    [loadOverview],
+  );
   const [overview, setOverview] = useState<NetworkOverviewOut | null>(null);
   const [status, setStatus] = useState<LoadStatus>('loading');
   const [error, setError] = useState<string | null>(null);
@@ -116,9 +119,9 @@ export function NetworkPage({
     return () => window.clearInterval(timer);
   }, [refresh, refreshMs]);
 
-  const hosts = overview?.hosts ?? [];
+  const hosts = useMemo(() => overview?.hosts ?? [], [overview]);
   const nodes = useMemo(() => layoutHosts(hosts), [hosts]);
-  const connections = overview?.connections ?? [];
+  const connections = useMemo(() => overview?.connections ?? [], [overview]);
   const activeHosts = useMemo(
     () =>
       new Set(
@@ -130,131 +133,150 @@ export function NetworkPage({
   );
 
   return (
-    <div className="flex h-full flex-col gap-4 overflow-y-auto p-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
+    <div className="rc-page flex h-full flex-col overflow-y-auto app-background">
+      <header className="qlf-topbar sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 px-6 py-4">
         <div>
-          <h1 className="text-lg font-semibold">网络拓扑 · 主机与服务器连接</h1>
-          <p className="mt-1 text-xs opacity-70">
+          <div className="flex items-center gap-2">
+            <span className="qlf-tag text-cyan-300">SEC-05 // TELEMETRY</span>
+            <h1 className="text-base font-semibold text-slate-100">网络拓扑 · 主机与服务器连接</h1>
+          </div>
+          <p className="mt-1 text-xs text-slate-400">
             实时展示服务端节点、客户端主机与两者之间的 TCP / WebSocket 连接（每{' '}
             {Math.round(refreshMs / 1000)} 秒刷新）
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
           <span
-            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] ${
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[11px] ${
               status === 'error'
-                ? 'bg-red-500/15 text-red-300'
-                : 'bg-emerald-500/15 text-emerald-300'
+                ? 'border-red-500/35 bg-red-500/15 text-red-300'
+                : 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300'
             }`}
           >
             <span className="size-1.5 rounded-full bg-current" />
             {status === 'error' ? '连接异常' : '实时'}
           </span>
-          <Button variant="secondary" className="px-3 py-1 text-xs" onClick={() => void refresh()}>
+          <Button variant="secondary" className="px-3 py-1.5 text-xs" onClick={() => void refresh()}>
             刷新
           </Button>
-          <Link to="/chat" className="text-xs text-indigo-300 transition hover:text-indigo-200">
+          <Link to="/chat" className="text-xs text-cyan-300 transition hover:text-cyan-200">
             返回聊天
           </Link>
         </div>
       </header>
 
-      {error !== null ? (
-        <div className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-2 text-xs text-red-200">
-          刷新失败：{error}
-          {overview !== null ? '（展示的是最近一次成功的数据）' : null}
-        </div>
-      ) : null}
+      <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 p-6">
+        {error !== null ? (
+          <div className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-2.5 text-xs text-red-200">
+            刷新失败：{error}
+            {overview !== null ? '（展示的是最近一次成功的数据）' : null}
+          </div>
+        ) : null}
 
-      {overview === null ? (
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-8 text-center text-sm opacity-70">
-          {status === 'error' ? '无法加载网络拓扑' : '正在加载网络拓扑…'}
-        </div>
-      ) : (
-        <>
-          <section className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-            <ServerCard overview={overview} />
-            <StatCard label="活动连接" value={String(overview.total_connections)} hint={`${overview.ws_connections} WS · ${overview.tcp_connections} TCP`} />
-            <StatCard label="客户端主机" value={String(overview.total_hosts)} hint="按对端 IP 聚合" />
-            <StatCard label="在线用户" value={String(overview.total_users)} hint="独立账号数" />
-          </section>
+        {overview === null ? (
+          <div className="rc-card rounded-2xl p-10 text-center text-sm text-slate-400">
+            {status === 'error' ? '无法加载网络拓扑' : '正在加载网络拓扑…'}
+          </div>
+        ) : (
+          <>
+            <section className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+              <ServerCard overview={overview} />
+              <StatCard label="活动连接" value={String(overview.total_connections)} hint={`${overview.ws_connections} WS · ${overview.tcp_connections} TCP`} />
+              <StatCard label="客户端主机" value={String(overview.total_hosts)} hint="按对端 IP 聚合" />
+              <StatCard label="在线用户" value={String(overview.total_users)} hint="独立账号数" />
+            </section>
 
-          <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
-            <div className="mb-2 flex items-center justify-between">
-              <h2 className="text-sm font-medium">拓扑视图</h2>
-              <div className="flex items-center gap-3 text-[11px] opacity-70">
-                <Legend colorClass="bg-emerald-400" label="活跃" />
-                <Legend colorClass="bg-amber-400" label="空闲" />
-                <span>实线 TCP · 虚线 WS</span>
+            <section className="rc-card qlf-corners qlf-grid-surface relative overflow-hidden rounded-2xl p-4">
+              <div className="mb-3 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="qlf-tag text-indigo-300">FIELD MAP</span>
+                  <h2 className="text-sm font-medium text-slate-100">拓扑视图</h2>
+                </div>
+                <div className="flex items-center gap-3 font-mono text-[11px] text-slate-400">
+                  <Legend colorClass="bg-emerald-400" label="活跃" />
+                  <Legend colorClass="bg-amber-400" label="空闲" />
+                  <span>实线 TCP · 虚线 WS</span>
+                </div>
               </div>
-            </div>
-            <TopologySvg overview={overview} nodes={nodes} activeHosts={activeHosts} />
-          </section>
+              <TopologySvg overview={overview} nodes={nodes} activeHosts={activeHosts} />
+            </section>
 
-          <section className="rounded-2xl border border-slate-800 bg-slate-900/60">
-            <div className="flex items-center justify-between px-4 py-3">
-              <h2 className="text-sm font-medium">连接明细</h2>
-              <span className="text-[11px] opacity-60">{connections.length} 条</span>
-            </div>
-            {connections.length === 0 ? (
-              <p className="px-4 pb-6 text-xs opacity-70">
-                当前没有实时连接。启动一个或多个客户端（浏览器标签 / 桌面端）后即可在这里看到
-                「主机 → 服务器」的连接。
-              </p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="text-[11px] uppercase tracking-wide opacity-60">
-                    <tr>
-                      <th className="px-4 py-2 font-medium">用户</th>
-                      <th className="px-4 py-2 font-medium">传输</th>
-                      <th className="px-4 py-2 font-medium">对端主机</th>
-                      <th className="px-4 py-2 font-medium">连接时间</th>
-                      <th className="px-4 py-2 font-medium">最近活动</th>
-                      <th className="px-4 py-2 font-medium">事件（入/出）</th>
-                      <th className="px-4 py-2 font-medium">字节（入/出）</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {connections.map((connection) => (
-                      <tr
-                        key={connection.connection_id}
-                        data-testid={`connection-${connection.connection_id}`}
-                        className="border-t border-slate-800/60"
-                      >
-                        <td className="px-4 py-2">
-                          {connection.display_name ?? connection.user_id.slice(0, 8)}
-                        </td>
-                        <td className="px-4 py-2 uppercase">{connection.transport}</td>
-                        <td className="px-4 py-2 font-mono">
-                          {connection.peer_ip ?? 'unknown'}
-                          {connection.peer_port !== null ? `:${connection.peer_port}` : ''}
-                        </td>
-                        <td className="px-4 py-2">{new Date(connection.connected_at).toLocaleTimeString()}</td>
-                        <td className="px-4 py-2">{formatRelative(connection.last_seen_at, now)}</td>
-                        <td className="px-4 py-2 tabular-nums">
-                          {connection.events_in} / {connection.events_out}
-                        </td>
-                        <td className="px-4 py-2 tabular-nums">
-                          {formatBytes(connection.bytes_in)} / {formatBytes(connection.bytes_out)}
-                        </td>
+            <section className="rc-card overflow-hidden rounded-2xl">
+              <div className="flex items-center justify-between border-b border-slate-800/80 px-4 py-3">
+                <div className="flex items-center gap-2">
+                  <span className="qlf-tag text-cyan-300">LINKS</span>
+                  <h2 className="text-sm font-medium text-slate-100">连接明细</h2>
+                </div>
+                <span className="font-mono text-[11px] tabular-nums text-slate-400">
+                  {connections.length} 条
+                </span>
+              </div>
+              {connections.length === 0 ? (
+                <p className="px-4 py-8 text-center text-xs text-slate-400">
+                  当前没有实时连接。启动一个或多个客户端（浏览器标签 / 桌面端）后即可在这里看到
+                  「主机 → 服务器」的连接。
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-950/50 font-mono text-[10px] uppercase tracking-wider text-slate-400">
+                      <tr>
+                        <th className="px-4 py-2.5 font-medium">用户</th>
+                        <th className="px-4 py-2.5 font-medium">传输</th>
+                        <th className="px-4 py-2.5 font-medium">对端主机</th>
+                        <th className="px-4 py-2.5 font-medium">连接时间</th>
+                        <th className="px-4 py-2.5 font-medium">最近活动</th>
+                        <th className="px-4 py-2.5 font-medium">事件（入/出）</th>
+                        <th className="px-4 py-2.5 font-medium">字节（入/出）</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-        </>
-      )}
+                    </thead>
+                    <tbody>
+                      {connections.map((connection) => (
+                        <tr
+                          key={connection.connection_id}
+                          data-testid={`connection-${connection.connection_id}`}
+                          className="border-t border-slate-800/60 transition hover:bg-slate-800/35"
+                        >
+                          <td className="px-4 py-2.5 font-medium text-slate-200">
+                            {connection.display_name ?? connection.user_id.slice(0, 8)}
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <span className="qlf-tag text-cyan-300 uppercase">{connection.transport}</span>
+                          </td>
+                          <td className="px-4 py-2.5 font-mono text-slate-300">
+                            {connection.peer_ip ?? 'unknown'}
+                            {connection.peer_port !== null ? `:${connection.peer_port}` : ''}
+                          </td>
+                          <td className="px-4 py-2.5 font-mono tabular-nums text-slate-400">
+                            {new Date(connection.connected_at).toLocaleTimeString()}
+                          </td>
+                          <td className="px-4 py-2.5 text-slate-400">
+                            {formatRelative(connection.last_seen_at, now)}
+                          </td>
+                          <td className="px-4 py-2.5 font-mono tabular-nums text-slate-300">
+                            {connection.events_in} / {connection.events_out}
+                          </td>
+                          <td className="px-4 py-2.5 font-mono tabular-nums text-slate-300">
+                            {formatBytes(connection.bytes_in)} / {formatBytes(connection.bytes_out)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          </>
+        )}
+      </div>
     </div>
   );
 }
 
 function StatCard({ label, value, hint }: { label: string; value: string; hint: string }) {
   return (
-    <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
-      <p className="text-[11px] uppercase tracking-wide opacity-60">{label}</p>
+    <div className="rc-card rounded-2xl p-4">
+      <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-slate-400">{label}</p>
       <p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p>
       <p className="mt-1 text-[11px] opacity-60">{hint}</p>
     </div>
@@ -263,29 +285,32 @@ function StatCard({ label, value, hint }: { label: string; value: string; hint: 
 
 function ServerCard({ overview }: { overview: NetworkOverviewOut }) {
   const server = overview.server;
+  const tcpEndpoint = server.tcp_host
+    ? `${server.tcp_host}:${server.tcp_port}`
+    : `:${server.tcp_port}`;
   return (
-    <div className="rounded-2xl border border-indigo-500/40 bg-indigo-500/10 p-4">
-      <p className="text-[11px] uppercase tracking-wide text-indigo-200/80">服务器节点</p>
-      <p className="mt-1 text-sm font-semibold">{server.name}</p>
-      <dl className="mt-2 space-y-1 text-[11px] opacity-80">
+    <div className="rc-card qlf-corners rounded-2xl border-cyan-400/35 p-4">
+      <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-cyan-300/90">服务器节点</p>
+      <p className="mt-1 text-sm font-semibold text-slate-100">{server.name}</p>
+      <dl className="mt-2.5 space-y-1 text-[11px] text-slate-300">
         <div className="flex justify-between">
-          <dt>版本</dt>
-          <dd>v{server.version}</dd>
+          <dt className="text-slate-400">版本</dt>
+          <dd className="font-mono">v{server.version}</dd>
         </div>
         <div className="flex justify-between">
-          <dt>运行时长</dt>
-          <dd>{formatDuration(server.uptime_seconds)}</dd>
+          <dt className="text-slate-400">运行时长</dt>
+          <dd className="font-mono tabular-nums">{formatDuration(server.uptime_seconds)}</dd>
         </div>
         <div className="flex justify-between">
-          <dt>TCP 监听</dt>
-          <dd>
-            {server.tcp_enabled ? `${server.tcp_host}:${server.tcp_port}` : '未启用'}
+          <dt className="text-slate-400">TCP 监听</dt>
+          <dd className="font-mono">
+            {server.tcp_enabled ? tcpEndpoint : '未启用'}
             {server.tcp_enabled && server.tcp_tls ? ' · TLS' : ''}
           </dd>
         </div>
         <div className="flex justify-between">
-          <dt>HTTP 端口</dt>
-          <dd>{server.http_port ?? '—'}</dd>
+          <dt className="text-slate-400">HTTP 端口</dt>
+          <dd className="font-mono">{server.http_port ?? '—'}</dd>
         </div>
       </dl>
     </div>

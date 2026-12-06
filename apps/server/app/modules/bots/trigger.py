@@ -51,7 +51,7 @@ def should_trigger(
     - `command`：仅指令提及（`kind == "command"`）触发；
     - 任何策略下，Bot 发送的消息一律不触发（防自触发 / 多 Bot 循环）。
     """
-    if sender_type == "bot":
+    if sender_type in {"bot", "system"}:
         return False
     if strategy == "all":
         return True
@@ -73,8 +73,8 @@ async def _on_message_created(event: DomainEvent) -> None:
     payload = event.payload
     if not isinstance(payload, MessageCreatedPayload):
         return
-    if payload.sender_type == "bot":
-        return  # Bot 自身消息不触发
+    if payload.sender_type in {"bot", "system"}:
+        return  # Bot / 系统消息不触发（防止循环与 AI_PRINCIPAL_ID 违反 users 外键）
 
     settings = _settings or get_settings()
     # `start_bot` 内部自行 commit，这里用无 begin() 的普通会话，避免多个 Bot

@@ -26,7 +26,7 @@ from app.core.errors import install_exception_handlers
 from app.core.events import get_event_bus, reset_event_bus
 from app.core.logging import RequestContextMiddleware, configure_logging
 from app.core.principals import get_principal_registry, reset_principal_registry
-from app.core.ratelimit import RateLimitMiddleware
+from app.core.ratelimit import BodySizeLimitMiddleware, RateLimitMiddleware
 from app.core.redis import close_redis, init_redis
 from app.core.storage import LocalDiskStorage, prepare_storage_root
 from app.core.tasking import InlineTaskQueue
@@ -205,8 +205,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # （进程级单例），WS 走 app.state.settings —— JWT 密钥不一致会让签发的令牌互相不认。
     app.dependency_overrides[get_settings] = lambda: app_settings
 
-    app.add_middleware(RequestContextMiddleware)
+    # Starlette 逆序包裹：实际执行顺序为 CORS -> RequestContext -> BodySizeLimit -> RateLimit
     app.add_middleware(RateLimitMiddleware, settings=app_settings)
+    app.add_middleware(BodySizeLimitMiddleware, settings=app_settings)
+    app.add_middleware(RequestContextMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=app_settings.cors_origins,

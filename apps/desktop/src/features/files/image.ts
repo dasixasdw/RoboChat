@@ -9,13 +9,19 @@ export const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 
 export type ImageFormat = 'jpg' | 'jpeg' | 'png' | 'gif' | 'webp';
 
-const MIME_BY_FORMAT: Record<ImageFormat, string> = {
+export const MIME_BY_FORMAT: Record<ImageFormat, string> = {
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
   png: 'image/png',
   gif: 'image/gif',
   webp: 'image/webp',
 };
+
+export const SAFE_IMAGE_MIMES = new Set<string>(Object.values(MIME_BY_FORMAT));
+
+export function isImageFormat(value: string): value is ImageFormat {
+  return value === 'jpg' || value === 'jpeg' || value === 'png' || value === 'gif' || value === 'webp';
+}
 
 export function extensionToFormat(filename: string): ImageFormat | null {
   const suffix = filename.split('.').pop()?.toLowerCase();
@@ -25,7 +31,7 @@ export function extensionToFormat(filename: string): ImageFormat | null {
   return null;
 }
 
-function sniffFormat(bytes: Uint8Array): ImageFormat | null {
+export function sniffFormat(bytes: Uint8Array): ImageFormat | null {
   if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
     return 'png';
   }
@@ -43,6 +49,12 @@ function sniffFormat(bytes: Uint8Array): ImageFormat | null {
     return 'webp';
   }
   return null;
+}
+
+/** 对解密后的图片字节二次嗅探魔数并返回安全的位图 MIME；非法字节（如 SVG/HTML）返回 null。 */
+export function safeImageMimeForBytes(bytes: Uint8Array): string | null {
+  const detected = sniffFormat(bytes);
+  return detected === null ? null : MIME_BY_FORMAT[detected];
 }
 
 export interface ValidatedImage {
@@ -63,6 +75,9 @@ export async function validateImageFile(file: File): Promise<ValidatedImage> {
   const sniffed = sniffFormat(head);
   if (sniffed === null) {
     throw new Error('文件头不是受支持的图片格式');
+  }
+  if (MIME_BY_FORMAT[sniffed] !== MIME_BY_FORMAT[extFormat]) {
+    throw new Error('图片内容格式与扩展名不一致');
   }
   const mime = file.type.length > 0 ? file.type : MIME_BY_FORMAT[extFormat];
   if (MIME_BY_FORMAT[extFormat] !== mime) {

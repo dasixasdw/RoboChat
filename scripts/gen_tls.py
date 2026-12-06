@@ -39,7 +39,11 @@ def _write(path: Path, data: bytes, mode: int = 0o644) -> None:
         os.chmod(path, mode)
 
 
-def _build_ca(now: dt.datetime) -> tuple[rsa.RSAPrivateKey, x509.Certificate]:
+def _build_ca(
+    now: dt.datetime,
+    san_ip: str | None = None,
+    san_dns: str | None = None,
+) -> tuple[rsa.RSAPrivateKey, x509.Certificate]:
     key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
     subject = x509.Name(
         [
@@ -47,7 +51,7 @@ def _build_ca(now: dt.datetime) -> tuple[rsa.RSAPrivateKey, x509.Certificate]:
             x509.NameAttribute(NameOID.ORGANIZATION_NAME, "RoboChat"),
         ]
     )
-    cert = (
+    builder = (
         x509.CertificateBuilder()
         .subject_name(subject)
         .issuer_name(subject)
@@ -70,8 +74,19 @@ def _build_ca(now: dt.datetime) -> tuple[rsa.RSAPrivateKey, x509.Certificate]:
             ),
             critical=True,
         )
-        .sign(key, hashes.SHA256())
     )
+    # 强制 NameConstraints：即使自签 CA 私钥泄露，也无法为任意公网域名签发有效证书
+    permitted: list[x509.GeneralName] = []
+    if san_ip:
+        permitted.append(x509.IPAddress(ipaddress.ip_network(san_ip, strict=False)))
+    if san_dns:
+        permitted.append(x509.DNSName(san_dns))
+    if permitted:
+        builder = builder.add_extension(
+            x509.NameConstraints(permitted_subtrees=permitted, excluded_subtrees=None),
+            critical=True,
+        )
+    cert = builder.sign(key, hashes.SHA256())
     return key, cert
 
 
@@ -81,6 +96,7 @@ def _build_server(
     now: dt.datetime,
     san_ip: str | None,
     san_dns: str | None,
+    days: int = 825,
 ) -> tuple[rsa.RSAPrivateKey, x509.Certificate]:
     key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
     subject = x509.Name(
@@ -102,7 +118,7 @@ def _build_server(
         .public_key(key.public_key())
         .serial_number(x509.random_serial_number())
         .not_valid_before(now - dt.timedelta(minutes=5))
-        .not_valid_after(now + dt.timedelta(days=825))
+        .not_valid_after(now + dt.timedelta(days=days))
         .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
         .add_extension(
             x509.KeyUsage(
@@ -137,8 +153,10 @@ def main() -> None:
     out = Path(args.out_dir)
     now = dt.datetime.now(dt.UTC)
 
-    ca_key, ca_cert = _build_ca(now)
-    server_key, server_cert = _build_server(ca_key, ca_cert, now, args.san_ip, args.san_dns)
+    ca_key, ca_cert = _build_ca(now, args.san_ip, args.san_dns)
+    server_key, server_cert = _build_server(
+        ca_key, ca_cert, now, args.san_ip, args.san_dns, days=args.days
+    )
 
     ca_pem = ca_cert.public_bytes(serialization.Encoding.PEM)
     server_pem = server_cert.public_bytes(serialization.Encoding.PEM)

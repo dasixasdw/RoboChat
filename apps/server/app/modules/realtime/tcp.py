@@ -65,13 +65,24 @@ class TcpTransport:
         with contextlib.suppress(Exception):
             if not self._writer.is_closing():
                 self._writer.close()
-            await self._writer.wait_closed()
+            await asyncio.wait_for(self._writer.wait_closed(), timeout=2.0)
+
+
+_MAX_CONCURRENT_TCP_CONNECTIONS = 2048
 
 
 async def start_tcp_server(settings: Settings) -> asyncio.Server:
     """启动 TCP 监听；返回的 server 由调用方在应用关闭时关闭。"""
+    active_connections = 0
 
     async def _handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        nonlocal active_connections
+        if active_connections >= _MAX_CONCURRENT_TCP_CONNECTIONS:
+            with contextlib.suppress(Exception):
+                writer.close()
+                await asyncio.wait_for(writer.wait_closed(), timeout=1.0)
+            return
+        active_connections += 1
         peer = writer.get_extra_info("peername")
         peer_ip, peer_port = (None, None)
         if isinstance(peer, tuple) and len(peer) >= 2:
@@ -92,6 +103,7 @@ async def start_tcp_server(settings: Settings) -> asyncio.Server:
         except Exception:
             logger.exception("tcp_connection_error", peer=str(peer))
         finally:
+            active_connections = max(0, active_connections - 1)
             await transport.close(1000, "closed")
 
     server = await asyncio.start_server(

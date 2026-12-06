@@ -73,7 +73,7 @@ export async function encryptMessageForSend(
   conversationId: string,
   currentUserId: string,
 ): Promise<CipherEnvelopeV2> {
-  const mode = loadE2eeMode();
+  const mode = loadE2eeMode(currentUserId);
   if (mode === 'off') {
     // 用户显式关闭 E2EE：发送 v=0 明文信封；服务端仍按密文容器原样存储。
     return {
@@ -89,12 +89,16 @@ export async function encryptMessageForSend(
   } catch (error) {
     // 非网络错误（401/403/无效公钥/格式错误）不当作断网处理，直接抛给上层。
     if (!(error instanceof ApiError) || error.retryable !== true) throw error;
-    // 网络错误：尝试本地缓存
+    // 网络错误：尝试本地缓存（复用 encryptForRecipients 以严格遵循当前 E2EE 模式）
     const cached = loadPeerKey(currentUserId, conversationId);
     if (cached == null) {
       throw new E2eeMessageError('当前离线且无对方公钥缓存，无法加密发送', 'NO_PEER_KEY_CACHE');
     }
-    return encryptForPeer(plaintext, cached.peerUserId, currentUserId, cached.publicKeyBundle);
+    return encryptForRecipients(
+      plaintext,
+      [{ userId: cached.peerUserId, publicKeyBundle: cached.publicKeyBundle, isBot: false }],
+      currentUserId,
+    );
   }
 }
 
@@ -164,27 +168,46 @@ export async function encryptForRecipients(
 ): Promise<CipherEnvelopeV2> {
   const client = getE2eeClient(currentUserId);
   if (client === null) throw new E2eeMessageError('E2EE 尚未初始化', 'E2EE_NOT_READY');
-  const mode = loadE2eeMode();
+  const mode = loadE2eeMode(currentUserId);
   const hasBot = recipients.some((r) => r.isBot);
-  const hybridCommon =
-    !hasBot &&
-    recipients.every((r) => bundleHasAlgorithm(r.publicKeyBundle, 'x25519-ml-kem-1024'));
-  const algorithmId =
-    mode === 'polar-lac-256'
-      ? 'polar-lac-256'
-      : mode === 'ml-kem-1024'
-        ? pickCommonAlgorithm(recipients, ['ml-kem-1024', 'ml-kem-768', 'ml-kem-512'])
-        : mode === 'hybrid-x25519-mlkem-1024'
-          ? hybridCommon
-            ? 'x25519-ml-kem-1024'
-            : pickCommonAlgorithm(recipients, [
-                'ml-kem-1024',
-                'ml-kem-768',
-                'ml-kem-512',
-              ])
-          : hasBot
-            ? pickBotAlgorithm(client)
-            : undefined;
+
+  let algorithmId: string | undefined;
+  if (mode === 'polar-lac-256') {
+    algorithmId = 'polar-lac-256';
+  } else if (mode === 'ml-kem-1024') {
+    // 显式选择高强度算法时禁止静默降级至 ml-kem-768 / ml-kem-512
+    const matched = pickCommonAlgorithm(recipients, ['ml-kem-1024']);
+    if (matched === undefined) {
+      throw new E2eeMessageError(
+        '会话成员不支持 ML-KEM-1024，已拒绝静默降级为弱算法',
+        'ALGORITHM_UNSUPPORTED',
+      );
+    }
+    algorithmId = matched;
+  } else if (mode === 'hybrid-x25519-mlkem-1024') {
+    if (!hasBot) {
+      const matched = pickCommonAlgorithm(recipients, ['x25519-ml-kem-1024']);
+      if (matched === undefined) {
+        throw new E2eeMessageError(
+          '会话成员不支持 X25519+ML-KEM-1024 混合加密，已拒绝静默降级',
+          'ALGORITHM_UNSUPPORTED',
+        );
+      }
+      algorithmId = matched;
+    } else {
+      // Bot 仅支持 ML-KEM-1024/768（不支持 X25519 混合），禁止降级至 ml-kem-512
+      const matched = pickCommonAlgorithm(recipients, ['ml-kem-1024', 'ml-kem-768']);
+      if (matched === undefined) {
+        throw new E2eeMessageError(
+          '会话成员不支持 ML-KEM-1024/768，已拒绝静默降级为弱算法',
+          'ALGORITHM_UNSUPPORTED',
+        );
+      }
+      algorithmId = matched;
+    }
+  } else if (hasBot) {
+    algorithmId = pickBotAlgorithm(client);
+  }
   return client.encrypt(
     plaintext,
     recipients.map((r) => ({ userId: r.userId, publicKeyBundle: r.publicKeyBundle })),
@@ -246,6 +269,13 @@ export async function decryptMessageContent(
 ): Promise<string> {
   const plain = content as { v?: number; body?: { text?: string } } | null;
   if (plain?.v === 0 && typeof plain.body?.text === 'string') {
+    // 仅当本机用户显式关闭 E2EE 时接受 v=0 明文信封，阻断被攻陷服务端/MITM 静默明文降级伪造
+    if (loadE2eeMode(currentUserId) !== 'off') {
+      throw new E2eeMessageError(
+        '收到未加密明文消息（v=0），当前已开启端到端加密已拒绝静默降级',
+        'PLAINTEXT_DOWNGRADE_REJECTED',
+      );
+    }
     return plain.body.text;
   }
   const client = getE2eeClient(currentUserId);

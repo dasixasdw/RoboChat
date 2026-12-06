@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 from typing import Any, Protocol
 
 
@@ -31,12 +32,21 @@ class JsonTransport(JsonSender, Protocol):
 class WebSocketTransport:
     """把 FastAPI/Starlette 的 WebSocket 适配成 :class:`JsonTransport`。"""
 
-    __slots__ = ("_websocket",)
+    __slots__ = ("_max_message_bytes", "_websocket")
 
-    def __init__(self, websocket: Any) -> None:
+    def __init__(self, websocket: Any, *, max_message_bytes: int | None = None) -> None:
         self._websocket = websocket
+        self._max_message_bytes = max_message_bytes
 
     async def receive_json(self) -> dict[str, Any]:
+        if self._max_message_bytes is not None and self._max_message_bytes > 0:
+            raw_text = await self._websocket.receive_text()
+            if len(raw_text.encode("utf-8")) > self._max_message_bytes:
+                raise ValueError("消息体超过大小上限")
+            parsed = json.loads(raw_text)
+            if not isinstance(parsed, dict):
+                raise ValueError("协议帧必须是 JSON 对象")
+            return parsed
         payload: dict[str, Any] = await self._websocket.receive_json()
         return payload
 

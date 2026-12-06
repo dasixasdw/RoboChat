@@ -34,18 +34,35 @@ export function ConversationItem({ conversation, selected, onSelect }: Conversat
       type="button"
       onClick={() => onSelect(conversation.id)}
       aria-current={selected ? 'true' : undefined}
-      className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition ${
+      className={`group relative flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition ${
         selected
-          ? 'bg-indigo-500/20 ring-1 ring-inset ring-indigo-500/40'
-          : 'hover:bg-slate-800/60'
+          ? 'border-cyan-400/35 bg-gradient-to-r from-cyan-500/14 via-indigo-500/14 to-transparent shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+          : 'border-transparent hover:border-slate-700/60 hover:bg-slate-800/45'
       }`}
     >
+      {selected ? (
+        <span
+          aria-hidden="true"
+          className="absolute left-0 top-2.5 bottom-2.5 w-[3px] rounded-r-full bg-gradient-to-b from-cyan-300 to-indigo-400"
+        />
+      ) : null}
+
       <div
-        className={`grid size-10 shrink-0 place-items-center rounded-full text-sm font-semibold ${
-          selected ? 'bg-indigo-500/40 text-indigo-100' : 'bg-slate-700 text-slate-200'
+        className={`relative grid size-10 shrink-0 place-items-center rounded-xl border text-sm font-semibold ${
+          selected
+            ? 'border-cyan-400/40 bg-gradient-to-br from-indigo-500/40 to-cyan-500/25 text-white'
+            : 'border-slate-700/70 bg-slate-800/80 text-slate-200 group-hover:border-slate-600'
         }`}
       >
         {(conversation.title.charAt(0) || '?').toUpperCase()}
+        {conversation.type === 'group' ? (
+          <span
+            aria-hidden="true"
+            className="absolute -bottom-1 -right-1 rounded bg-slate-950 px-1 font-mono text-[8px] font-bold text-cyan-300 ring-1 ring-slate-700"
+          >
+            G
+          </span>
+        ) : null}
       </div>
 
       <div className="min-w-0 flex-1">
@@ -59,20 +76,25 @@ export function ConversationItem({ conversation, selected, onSelect }: Conversat
           </span>
           <div className="flex shrink-0 items-center gap-1.5">
             {conversation.pinned ? (
-              <span className="text-[10px] text-amber-400/80" title="置顶">
+              <span
+                className="rounded border border-amber-400/30 bg-amber-400/10 px-1 py-0.5 font-mono text-[9px] text-amber-300"
+                title="置顶"
+              >
                 置顶
               </span>
             ) : null}
-            <span className="text-[11px] text-slate-500">{formatTime(conversation.last_message_at)}</span>
+            <span className="font-mono text-[10px] tabular-nums text-slate-500">
+              {formatTime(conversation.last_message_at)}
+            </span>
           </div>
         </div>
 
-        <div className="mt-0.5 flex items-center justify-between gap-2">
+        <div className="mt-1 flex items-center justify-between gap-2">
           <span className={`min-w-0 truncate text-xs ${selected ? 'text-slate-300' : 'text-slate-400'}`}>
             {preview}
           </span>
           {unreadLabel !== null ? (
-            <span className="shrink-0 rounded-full bg-indigo-500 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-white">
+            <span className="shrink-0 rounded-md bg-gradient-to-r from-cyan-500 to-indigo-500 px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none tabular-nums text-slate-950">
               {unreadLabel}
             </span>
           ) : null}

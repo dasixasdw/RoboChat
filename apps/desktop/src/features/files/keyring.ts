@@ -120,3 +120,8 @@ export function removeFileAddress(fileId: string): void {
 export function flushFileKeyringPersistence(): Promise<void> {
   return persistence;
 }
+
+/** 登出时重置内存密钥环缓存，防止同机切换账号读取前一个账号的缓存。 */
+export function resetFileKeyring(): void {
+  cache = null;
+}

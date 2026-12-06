@@ -73,6 +73,7 @@ export function slateShades(appBackground: string): Record<string, string> {
  */
 export function applyTheme(colors: ThemeColors): void {
   const root = document.documentElement;
+  const isLight = relativeLuminance(colors.appBackground) >= 0.5;
   root.style.setProperty('--app-background', colors.appBackground);
   root.style.setProperty('--app-fg', themeContrast(colors.appBackground));
   for (const [key, value] of Object.entries(slateShades(colors.appBackground))) {
@@ -82,6 +83,41 @@ export function applyTheme(colors: ThemeColors): void {
   root.style.setProperty('--bubble-own-fg', themeContrast(colors.bubbleOwn));
   root.style.setProperty('--bubble-received-bg', colors.bubbleReceived);
   root.style.setProperty('--bubble-received-fg', themeContrast(colors.bubbleReceived));
+
+  // 量化线场表面与线框随深浅主题自适应，保持高对比度与可读性
+  if (isLight) {
+    root.style.setProperty('--qlf-rail-bg', 'rgb(248 250 252 / 0.94)');
+    root.style.setProperty('--qlf-sidebar-bg', 'rgb(255 255 255 / 0.88)');
+    root.style.setProperty('--qlf-topbar-bg', 'rgb(255 255 255 / 0.84)');
+    root.style.setProperty('--qlf-surface', 'rgb(255 255 255 / 0.92)');
+    root.style.setProperty('--qlf-surface-strong', 'rgb(255 255 255 / 0.98)');
+    root.style.setProperty('--qlf-border', 'rgb(203 213 225 / 0.85)');
+    root.style.setProperty('--qlf-border-strong', 'rgb(79 70 229 / 0.45)');
+    root.style.setProperty('--qlf-grid-line', 'rgb(15 23 42 / 0.045)');
+    root.style.setProperty('--qlf-field-line-1', 'rgb(79 70 229 / 0.045)');
+    root.style.setProperty('--qlf-field-line-2', 'rgb(8 145 178 / 0.04)');
+    root.style.setProperty('--rc-card-border', 'rgb(203 213 225 / 0.9)');
+    root.style.setProperty(
+      '--rc-card-bg',
+      'linear-gradient(160deg, rgb(255 255 255 / 0.96), rgb(248 250 252 / 0.94))',
+    );
+  } else {
+    root.style.setProperty('--qlf-rail-bg', 'rgb(5 8 17 / 0.92)');
+    root.style.setProperty('--qlf-sidebar-bg', 'rgb(8 13 24 / 0.86)');
+    root.style.setProperty('--qlf-topbar-bg', 'rgb(8 13 24 / 0.78)');
+    root.style.setProperty('--qlf-surface', 'rgb(11 17 31 / 0.82)');
+    root.style.setProperty('--qlf-surface-strong', 'rgb(15 23 42 / 0.94)');
+    root.style.setProperty('--qlf-border', 'rgb(51 65 85 / 0.55)');
+    root.style.setProperty('--qlf-border-strong', 'rgb(99 102 241 / 0.42)');
+    root.style.setProperty('--qlf-grid-line', 'rgb(148 163 184 / 0.055)');
+    root.style.setProperty('--qlf-field-line-1', 'rgb(129 140 248 / 0.045)');
+    root.style.setProperty('--qlf-field-line-2', 'rgb(34 211 238 / 0.038)');
+    root.style.setProperty('--rc-card-border', 'rgb(51 65 85 / 0.62)');
+    root.style.setProperty(
+      '--rc-card-bg',
+      'linear-gradient(160deg, rgb(13 20 37 / 0.92), rgb(6 10 21 / 0.9))',
+    );
+  }
 }
 
 /** 读取本地图片文件并编码为 data URL（头像上传用）。 */

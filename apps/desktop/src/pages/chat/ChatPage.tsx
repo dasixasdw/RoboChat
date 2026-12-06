@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { apiClient, fetchMe } from '../../features/auth/api';
+import { safeImageMimeForBytes } from '../../features/files/image';
 import { useAuthStore } from '../../features/auth/store';
 import { useProfileStore } from '../../features/profile/preferences';
 import { Composer } from '../../features/chat/composer/Composer';
@@ -136,41 +137,77 @@ function Sidebar({
   const displayName = useProfileStore((state) => state.displayName);
   const avatarDataUrl = useProfileStore((state) => state.avatarDataUrl);
   const effectiveName = displayName ?? user.display_name;
+  const [search, setSearch] = useState('');
+
+  const trimmed = search.trim().toLowerCase();
+  const visibleConversations =
+    trimmed.length === 0
+      ? conversations
+      : conversations.filter(
+          (item) =>
+            item.title.toLowerCase().includes(trimmed) ||
+            item.last_message_preview.toLowerCase().includes(trimmed),
+        );
 
   return (
-    <aside className="app-background flex w-72 flex-col border-r border-slate-800">
+    <aside className="qlf-sidebar flex w-72 shrink-0 flex-col">
       <button
         type="button"
         onClick={() => navigate('/profile')}
-        className="flex h-[4.5rem] shrink-0 items-center gap-3 border-b border-slate-800 p-4 text-left transition hover:bg-slate-800/40"
+        className="flex h-[4.5rem] shrink-0 items-center gap-3 border-b border-slate-800/80 px-4 text-left transition hover:bg-slate-800/35"
         aria-label="进入个人主页"
       >
         {avatarDataUrl !== null ? (
           <img
             src={avatarDataUrl}
             alt="头像"
-            className="size-9 shrink-0 rounded-full object-cover"
+            className="size-9 shrink-0 rounded-xl object-cover ring-1 ring-slate-700"
           />
         ) : (
-          <div className="grid size-9 shrink-0 place-items-center rounded-full bg-indigo-500/20 text-sm font-semibold text-indigo-300">
+          <div className="grid size-9 shrink-0 place-items-center rounded-xl border border-indigo-400/35 bg-gradient-to-br from-indigo-500/25 to-cyan-500/15 text-sm font-semibold text-cyan-200">
             {effectiveName.slice(0, 1).toUpperCase()}
           </div>
         )}
-        <div className="min-w-0">
-          <p className="truncate text-sm font-medium text-slate-100">{effectiveName}</p>
-          <p className="truncate text-xs text-slate-500">@{user.username}</p>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-semibold text-slate-100">{effectiveName}</p>
+          <p className="truncate font-mono text-[11px] text-slate-500">@{user.username}</p>
         </div>
+        <span className="qlf-tag text-cyan-300/80">E2EE</span>
       </button>
+
       <div className="flex min-h-0 flex-1 flex-col p-3">
-        <div className="flex shrink-0 items-center justify-between px-2 pb-2">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">会话</p>
-          <Button variant="ghost" onClick={onNewConversation} className="px-1.5 py-0.5 text-[11px]">
+        <div className="mb-2.5 flex shrink-0 items-center justify-between px-1">
+          <div className="flex items-center gap-2">
+            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+              会话
+            </p>
+            <span className="font-mono text-[10px] tabular-nums text-slate-500">
+              {visibleConversations.length}
+            </span>
+          </div>
+          <Button
+            variant="secondary"
+            onClick={onNewConversation}
+            className="px-2.5 py-1 text-[11px]"
+          >
             新建
           </Button>
         </div>
+
+        <div className="relative mb-2.5 shrink-0">
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="搜索会话或消息预览…"
+            aria-label="搜索会话"
+            className="qlf-input w-full rounded-lg px-3 py-1.5 text-xs placeholder:text-slate-500"
+          />
+        </div>
+
         <ConversationList
           status={conversationStatus}
-          conversations={conversations}
+          conversations={visibleConversations}
           selectedId={selectedConversationId}
           onSelect={onSelectConversation}
           onRetry={onRetryConversations}
@@ -190,7 +227,9 @@ function StickerThumb({ meta }: { meta: ChatImageMeta | null | undefined }) {
     void downloadAndDecryptChatFile(meta)
       .then((bytes) => {
         if (cancelled) return;
-        objectUrl = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: meta.mime }));
+        const safeMime = safeImageMimeForBytes(bytes);
+        if (safeMime === null) return;
+        objectUrl = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: safeMime }));
         setUrl(objectUrl);
       })
       .catch(() => undefined);
@@ -925,7 +964,7 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
     const conversationId = selectedConversationIdRef.current;
     const messageId = message.id;
     if (conversationId === null || typeof messageId !== 'string') return;
-    const previous = messagesByConversation;
+    const snapshotMessage = { ...message };
     setMessagesByConversation((prev) => markMessageRecalled(prev, conversationId, messageId));
     try {
       await apiClient.recallMessage(messageId);
@@ -937,8 +976,17 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
         seq: message.seq ?? 0,
       });
     } catch {
-      // 失败（超时/无权限/网络）：回滚，避免界面显示已撤回而服务端没有
-      setMessagesByConversation(previous);
+      // 失败（超时/无权限/网络）：仅精准回滚该条消息，不覆盖撤回期间新收发/解密的其他消息
+      setMessagesByConversation((prev) => {
+        const current = prev[conversationId];
+        if (current === undefined) return prev;
+        return {
+          ...prev,
+          [conversationId]: current.map((item) =>
+            item.id === messageId ? snapshotMessage : item,
+          ),
+        };
+      });
       setRecallError('撤回失败，请稍后重试');
     }
   }
@@ -968,6 +1016,10 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
         updateMessageSendState(prev, conversationId, clientMsgId, 'sending'),
       );
       startFileSend(file, conversationId, clientMsgId);
+      return;
+    }
+    if (message.kind === 'image') {
+      setFileNotice('图片发送失败，请重新选择图片发送');
       return;
     }
     if (retryingRef.current.has(clientMsgId)) return;
@@ -1302,85 +1354,72 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
         onRetryConversations={handleRetryConversations}
         onNewConversation={() => setShowNewConversation(true)}
       />
-      <main className="app-background flex flex-1 flex-col">
-        <header className="flex h-[4.5rem] shrink-0 items-center justify-between border-b border-slate-800 px-6 py-4">
+      <main className="app-background flex min-w-0 flex-1 flex-col">
+        <header className="qlf-topbar flex h-[4.5rem] shrink-0 items-center justify-between gap-4 px-6">
           <div className="min-w-0">
             {activeConversation !== null ? (
-              <>
-                <h1 className="truncate text-sm font-semibold text-slate-100">
-                  {activeConversation.title}
-                </h1>
-                <p className="text-xs text-slate-500">
-                  {activeConversation.type === 'group' ? '群聊会话' : '单聊会话'}
-                  {activeConversation.unread > 0 ? ` · ${activeConversation.unread} 条未读` : ''}
-                </p>
-              </>
+              <div className="flex items-center gap-3">
+                <div className="grid size-9 shrink-0 place-items-center rounded-xl border border-cyan-400/30 bg-indigo-500/15 font-mono text-xs font-semibold text-cyan-200">
+                  {(activeConversation.title.charAt(0) || '?').toUpperCase()}
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h1 className="truncate text-sm font-semibold text-slate-100">
+                      {activeConversation.title}
+                    </h1>
+                    <span className="qlf-tag text-slate-400">
+                      {activeConversation.type === 'group' ? 'GROUP' : 'DIRECT'}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-400">
+                    {activeConversation.type === 'group' ? '群聊会话' : '单聊会话'}
+                    {activeConversation.unread > 0 ? ` · ${activeConversation.unread} 条未读` : ''}
+                  </p>
+                </div>
+              </div>
             ) : (
-              <>
+              <div>
                 <h1 className="text-sm font-semibold text-slate-100">聊天主界面</h1>
-                <p className="text-xs text-slate-500">
+                <p className="mt-0.5 font-mono text-xs text-slate-500">
                   {getPlatform().kind} · v{platformVersion || '…'}
                 </p>
-              </>
+              </div>
             )}
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex shrink-0 items-center gap-2">
             <ConnectionBadge status={connectionStatus ?? runtimeStatus} rttMs={runtimeRttMs} />
             {activeConversation?.type === 'group' ? (
               <>
                 <Button
-                  variant="ghost"
-                  className="px-3 py-1 text-xs"
+                  variant="secondary"
+                  className="px-3 py-1.5 text-xs"
                   onClick={() => void openBotDialog()}
                 >
                   Bot
                 </Button>
                 <Button
-                  variant="ghost"
-                  className="px-3 py-1 text-xs"
+                  variant="secondary"
+                  className="px-3 py-1.5 text-xs"
                   onClick={() => void openMemberDialog()}
                 >
                   成员
                 </Button>
               </>
             ) : null}
-            <Button
-              variant="ghost"
-              className="px-3 py-1 text-xs"
-              onClick={() => navigate('/files')}
-            >
-              文件传输
-            </Button>
-            <Button
-              variant="ghost"
-              className="px-3 py-1 text-xs"
-              onClick={() => void openStickerPanel()}
-              disabled={activeConversation === null}
-            >
-              表情包
-            </Button>
-            <Button variant="ghost" className="px-3 py-1 text-xs" onClick={() => navigate('/ai')}>
-              AI 助手
-            </Button>
-            <Button variant="ghost" className="px-3 py-1 text-xs" onClick={() => navigate('/bots')}>
-              Bot 管理
-            </Button>
-            <Button variant="ghost" className="px-3 py-1 text-xs" onClick={() => navigate('/network')}>
-              网络拓扑
-            </Button>
-            {user.is_superuser ? (
-              <Button variant="ghost" className="px-3 py-1 text-xs" onClick={() => navigate('/admin')}>
-                管理
+            {activeConversation !== null ? (
+              <Button
+                variant="secondary"
+                className="px-3 py-1.5 text-xs"
+                onClick={() => void openStickerPanel()}
+              >
+                表情包
               </Button>
             ) : null}
-            <Button variant="ghost" className="px-3 py-1 text-xs" onClick={() => navigate('/settings')}>
-              设置
-            </Button>
           </div>
         </header>
 
         {recallError !== null ? (
-          <p role="alert" className="px-6 py-2 text-xs text-red-300">
+          <p role="alert" className="border-b border-red-500/20 bg-red-500/10 px-6 py-2 text-xs text-red-300">
             {recallError}
           </p>
         ) : null}
@@ -1402,8 +1441,47 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
             onRetryDraft={handleRetryDraft}
           />
         ) : (
-          <div className="flex flex-1 items-center justify-center text-sm text-slate-500">
-            暂无会话，选择一个会话开始聊天
+          <div className="flex flex-1 items-center justify-center p-8">
+            <div className="rc-card qlf-corners qlf-grid-surface relative w-full max-w-md overflow-hidden rounded-2xl p-8 text-center">
+              <div className="qlf-scanline" aria-hidden="true" />
+              <div className="relative z-10 flex flex-col items-center">
+                <div className="mb-4 grid size-14 place-items-center rounded-2xl border border-cyan-400/35 bg-slate-950/70">
+                  <div className="qlf-signal qlf-signal-live" aria-hidden="true">
+                    <span className="h-[6px] w-[1.5px] bg-indigo-400/80" />
+                    <span className="h-[10px] w-[2px] bg-indigo-300" />
+                    <span className="h-[14px] w-[2.5px] bg-cyan-300" />
+                    <span className="h-[9px] w-[3px] bg-cyan-400/85" />
+                  </div>
+                </div>
+                <p className="font-mono text-[10px] tracking-[0.2em] text-cyan-300/80">
+                  QUANTIZED LINE FIELD // IDLE
+                </p>
+                <p className="mt-2 text-sm text-slate-300">暂无会话，选择一个会话开始聊天</p>
+                <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+                  <Button
+                    variant="primary"
+                    className="px-3.5 py-1.5 text-xs"
+                    onClick={() => setShowNewConversation(true)}
+                  >
+                    新建会话
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    className="px-3.5 py-1.5 text-xs"
+                    onClick={() => navigate('/ai')}
+                  >
+                    AI 助手
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    className="px-3.5 py-1.5 text-xs"
+                    onClick={() => navigate('/files')}
+                  >
+                    文件传输
+                  </Button>
+                </div>
+              </div>
+            </div>
           </div>
         )}
 

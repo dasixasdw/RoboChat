@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { formatDateTime } from '@robochat/shared';
 
 import { downloadAndDecryptChatFile, formatFileSize } from '../../files/chatFile';
+import { safeImageMimeForBytes } from '../../files/image';
 import { isWithinRecallWindow } from './recallWindow';
 import { BotBadge, SenderAvatar } from './SenderAvatar';
 import type { ChatImageMeta, ChatMessage, MessageSendState } from './types';
@@ -33,6 +34,7 @@ function ImageBubble({
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState(false);
   const [preview, setPreview] = useState(false);
+  const [retryTick, setRetryTick] = useState(0);
 
   useEffect(() => {
     let objectUrl: string | null = null;
@@ -40,7 +42,12 @@ function ImageBubble({
     void downloadAndDecryptChatFile(meta)
       .then((bytes) => {
         if (cancelled) return;
-        objectUrl = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: meta.mime }));
+        const safeMime = safeImageMimeForBytes(bytes);
+        if (safeMime === null) {
+          setError(true);
+          return;
+        }
+        objectUrl = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: safeMime }));
         setUrl(objectUrl);
         setError(false);
       })
@@ -51,7 +58,7 @@ function ImageBubble({
       cancelled = true;
       if (objectUrl !== null) URL.revokeObjectURL(objectUrl);
     };
-  }, [meta]);
+  }, [meta, retryTick]);
 
   if (error) {
     return (
@@ -60,12 +67,7 @@ function ImageBubble({
         onClick={() => {
           setError(false);
           setUrl(null);
-          void downloadAndDecryptChatFile(meta)
-            .then((bytes) => {
-              const next = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: meta.mime }));
-              setUrl(next);
-            })
-            .catch(() => setError(true));
+          setRetryTick((tick) => tick + 1);
         }}
         className="grid h-40 w-48 place-items-center rounded-lg border border-red-500/40 bg-red-500/10 text-xs text-red-200"
       >
@@ -139,10 +141,11 @@ export function MessageBubble({
   const statusLabel = SEND_STATE_LABEL[message.send_state];
   const isFailed = message.send_state === 'failed';
   const isInterrupted = message.status === 'interrupted';
+  const isRecalled = message.status === 'recalled';
   const file = message.file ?? null;
-  const isFile = message.kind === 'file' && file !== null && file.name.length > 0;
+  const isFile = !isRecalled && message.kind === 'file' && file !== null && file.name.length > 0;
   const image = message.image ?? null;
-  const isImage = message.kind === 'image' && image !== null && image.fileId.length > 0;
+  const isImage = !isRecalled && message.kind === 'image' && image !== null && image.fileId.length > 0;
 
   const isBot = message.sender_type === 'bot';
   const senderName = message.sender_display_name?.trim() ?? '';
@@ -209,7 +212,7 @@ export function MessageBubble({
             {statusLabel !== null ? (
               <span className={isFailed ? 'font-medium text-red-300' : undefined}>{statusLabel}</span>
             ) : null}
-            {isMine && isFailed && onRetry && !isFile ? (
+            {isMine && isFailed && onRetry && !isFile && !isImage ? (
               <button
                 type="button"
                 onClick={() => onRetry(message)}

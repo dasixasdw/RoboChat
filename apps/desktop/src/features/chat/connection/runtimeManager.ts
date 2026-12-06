@@ -45,6 +45,7 @@ let socket: ChatSocket | null = null;
 let runtime: ClientCoreRuntime | null = null;
 let outbox: Outbox | null = null;
 let ownerId: string | null = null;
+let startingForUserId: string | null = null;
 let generation = 0;
 let socketStatus = 'idle';
 let networkOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
@@ -119,9 +120,12 @@ export async function startRuntime(userId: string, deps: RuntimeDeps): Promise<v
   if (socket !== null) {
     if (ownerId === userId) return; // 同账号已启动，避免重复连接
     stopRuntime(); // 不同账号：先停旧
+  } else if (startingForUserId === userId) {
+    return; // 同账号正在异步 restore，避免 StrictMode 并发创建双重 ChatSocket
   }
   const gen = ++generation;
   ownerId = userId;
+  startingForUserId = userId;
   ensureNetworkListeners();
   outbox = new Outbox({
     onChange: (snapshot) => {
@@ -143,6 +147,10 @@ export async function startRuntime(userId: string, deps: RuntimeDeps): Promise<v
     // 缓存恢复失败：安全降级，继续建立连接（缓存冷启动由 ChatPage 同步流程另行处理）
   }
 
+  // restore 期间如果发生了 stopRuntime（登出/切换账号），必须中止，杜绝僵尸长连接
+  if (gen !== generation) return;
+  startingForUserId = null;
+
   socketStatus = 'idle';
   useRuntimeStore.setState({ status: recomputeStatus(), rttMs: null });
 
@@ -157,8 +165,14 @@ export async function startRuntime(userId: string, deps: RuntimeDeps): Promise<v
       void runtime?.handleEvent(event).then((result) => {
         if (gen !== generation) return;
         // 内核未处理的事件（会话/成员变更等）交给页面订阅者；
-        // message.completed 虽被内核消费（进 sync），仍需转发给页面以移除流式草稿。
-        if (!result.handled || event.type === 'message.completed') dispatchServerEvent(event);
+        // message.created / message.completed 虽被内核消费，仍需转发给页面以驱动来信通知与移除流式草稿。
+        if (
+          !result.handled ||
+          event.type === 'message.created' ||
+          event.type === 'message.completed'
+        ) {
+          dispatchServerEvent(event);
+        }
       });
     },
     onRtt: (rttMs) => {
@@ -184,6 +198,7 @@ export async function startRuntime(userId: string, deps: RuntimeDeps): Promise<v
 /** 停止当前账号的 runtime 并释放连接。 */
 export function stopRuntime(): void {
   generation += 1;
+  startingForUserId = null;
   socket?.close();
   socket = null;
   runtime = null;

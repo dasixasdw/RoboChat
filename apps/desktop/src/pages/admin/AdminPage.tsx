@@ -57,15 +57,20 @@ export function AdminPage() {
   }, []);
 
   return (
-    <div className="rc-page h-full overflow-y-auto app-background px-6 py-6">
-      <div className="mx-auto max-w-5xl space-y-4">
-        <header className="flex items-center justify-between">
-          <div>
-            <h1 className="text-lg font-semibold text-slate-100">管理中心（root）</h1>
-            <p className="text-xs text-slate-500">全部用户、在线筛选与全部 Bot</p>
+    <div className="rc-page flex h-full flex-col overflow-y-auto app-background">
+      <header className="qlf-topbar sticky top-0 z-20 flex items-center justify-between px-6 py-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <span className="qlf-tag text-amber-300">SEC-06 // ROOT</span>
+            <h1 className="text-base font-semibold text-slate-100">管理中心（root）</h1>
           </div>
-          <Link to="/chat" className="text-xs text-indigo-300">返回聊天</Link>
-        </header>
+          <p className="mt-0.5 text-xs text-slate-400">全部用户、在线筛选与全部 Bot 运维总览</p>
+        </div>
+        <Link to="/chat" className="text-xs text-cyan-300 transition hover:text-cyan-200">
+          返回聊天
+        </Link>
+      </header>
+      <div className="mx-auto w-full max-w-6xl space-y-4 p-6">
 
         {error !== null ? <p className="text-sm text-red-400">{error}</p> : null}
 

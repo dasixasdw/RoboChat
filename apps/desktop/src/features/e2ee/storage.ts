@@ -65,12 +65,8 @@ export async function loadIdentity(userId: string): Promise<KemIdentity | null> 
   const platform = getPlatform();
   const key = identityStorageKey(userId);
 
-  let raw: string | null;
-  try {
-    raw = await platform.secure.get(key);
-  } catch {
-    raw = null;
-  }
+  // 安全存储读取异常（如仓库损坏/密钥丢失）必须向上抛出，绝不能静默当作 null 覆写已有私钥
+  const raw = await platform.secure.get(key);
   if (raw !== null) return parseIdentity(raw);
 
   // 旧版本把私钥明文放在 localStorage：迁移成功后删除明文

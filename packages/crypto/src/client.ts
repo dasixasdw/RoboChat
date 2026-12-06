@@ -33,11 +33,11 @@ export interface E2eeClientOptions {
 }
 
 const DEFAULT_ALGORITHM_ORDER = [
-  'ml-kem-512',
-  'ml-kem-768',
-  'ml-kem-1024',
-  'polar-lac-256',
   'x25519-ml-kem-1024',
+  'ml-kem-1024',
+  'ml-kem-768',
+  'ml-kem-512',
+  'polar-lac-256',
 ] as const;
 
 export class E2eeClient {

@@ -23,13 +23,15 @@ router = APIRouter(prefix="/network", tags=["network"])
 )
 async def network_overview(
     request: Request,
-    _: CurrentUserDep,
+    current_user: CurrentUserDep,
     settings: SettingsDep,
 ) -> NetworkOverviewOut:
     started_at = getattr(request.app.state, "started_at", None)
     if not isinstance(started_at, datetime):
         started_at = datetime.now(UTC)
-    return await NetworkOverviewService(settings, started_at=started_at).overview()
+    return await NetworkOverviewService(settings, started_at=started_at).overview(
+        viewer=current_user
+    )
 
 
 __all__ = ["router"]

@@ -4,6 +4,7 @@ import { Navigate, createHashRouter } from 'react-router-dom';
 
 import { useAuthStore } from '../features/auth/store';
 import { initializeE2ee, resetE2ee } from '../features/e2ee/e2eeManager';
+import { AppShell } from './AppShell';
 import { BotEditorPage } from '../pages/bots/BotEditorPage';
 import { BotsPage } from '../pages/bots/BotsPage';
 import { AdminPage } from '../pages/admin/AdminPage';
@@ -21,7 +22,13 @@ function RootRedirect() {
   return <Navigate to={authenticated ? '/chat' : '/login'} replace />;
 }
 
-function RequireAuth({ children }: { children: React.ReactNode }) {
+function RequireAuth({
+  children,
+  requireAdmin = false,
+}: {
+  children: React.ReactNode;
+  requireAdmin?: boolean;
+}) {
   const user = useAuthStore((state) => state.user);
   const authenticated = useAuthStore((state) => state.tokens !== null && state.user !== null);
   const userId = user?.id ?? null;
@@ -36,7 +43,8 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
   }, [userId]);
 
   if (!authenticated) return <Navigate to="/login" replace />;
-  return <>{children}</>;
+  if (requireAdmin && !user?.is_superuser) return <Navigate to="/chat" replace />;
+  return <AppShell>{children}</AppShell>;
 }
 
 /**
@@ -73,7 +81,7 @@ export const router = createHashRouter([
   {
     path: '/admin',
     element: (
-      <RequireAuth>
+      <RequireAuth requireAdmin>
         <AdminPage />
       </RequireAuth>
     ),

@@ -24,6 +24,16 @@ class StickerRepository:
         )
         return (await self._session.execute(statement)).scalar_one_or_none()
 
+    async def find_any_by_source(
+        self, account_id: uuid.UUID, source_file_id: uuid.UUID
+    ) -> Sticker | None:
+        """按 (account_id, source_file_id) 查询任意状态行（软删重存复用）。"""
+        statement = select(Sticker).where(
+            Sticker.account_id == account_id,
+            Sticker.source_file_id == source_file_id,
+        )
+        return (await self._session.execute(statement)).scalar_one_or_none()
+
     async def count_active(self, account_id: uuid.UUID) -> int:
         statement = select(func.count()).where(
             Sticker.account_id == account_id,

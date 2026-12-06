@@ -170,6 +170,17 @@ export class Outbox {
     return this.exclusive(() => this.acknowledgeNow(ack));
   }
 
+  /** 移除指定待发/失败消息（例如用户取消重发或被移出群聊后清理卡死条目）。 */
+  remove(clientMsgId: string): Promise<boolean> {
+    return this.exclusive(() => {
+      const index = this.items.findIndex((item) => item.client_msg_id === clientMsgId);
+      if (index < 0) return false;
+      this.items.splice(index, 1);
+      this.notifyChange();
+      return true;
+    });
+  }
+
   flush(sender: OutboxSender): Promise<OutboxFlushResult> {
     if (this.activeFlush !== null) return this.activeFlush;
     // 不在 flush 期间持有 outbox 总锁：ack 事件可能通过上层回调进来，
@@ -184,36 +195,58 @@ export class Outbox {
   private async flushInternal(sender: OutboxSender): Promise<OutboxFlushResult> {
     let sent = 0;
     let blocked = false;
+    // 按会话维度隔离队头阻塞：单个会话消息失败只阻塞该会话后续消息，不阻塞其他会话
+    const blockedConversations = new Set<string>();
 
-    while (this.items.length > 0) {
-      const item = this.items[0];
-      if (item === undefined) break;
-      if (item.status === 'failed') break;
-      item.status = 'sending';
-      item.attempts += 1;
-      delete item.last_error;
+    while (true) {
+      const next = this.pickNextSendable(blockedConversations);
+      if (next === null) break;
+
+      next.status = 'sending';
+      next.attempts += 1;
+      delete next.last_error;
+      const snapshotItem = { ...next };
       this.notifyChange();
 
       try {
-        const ack = await sender.send({ ...item });
-        if (ack.client_msg_id !== item.client_msg_id) {
+        const ack = await sender.send(snapshotItem);
+        if (ack.client_msg_id !== snapshotItem.client_msg_id) {
           throw new Error(
-            `消息回执 client_msg_id 不匹配：期望 ${item.client_msg_id}，收到 ${ack.client_msg_id}`,
+            `消息回执 client_msg_id 不匹配：期望 ${snapshotItem.client_msg_id}，收到 ${ack.client_msg_id}`,
           );
         }
         this.acknowledgeNow(ack);
         sent += 1;
       } catch (error) {
-        item.status = isRetryable(error) && item.attempts < this.maxAttempts ? 'pending' : 'failed';
-        item.last_error = describeError(error);
-        blocked = true;
-        this.notifyChange();
-        break;
+        // 如果在 await 期间该条目已通过 WS ack 被确认移除，不再标记失败也不阻塞队列
+        const stillPresent = this.items.find(
+          (candidate) => candidate.client_msg_id === snapshotItem.client_msg_id,
+        );
+        if (stillPresent !== undefined) {
+          stillPresent.status =
+            isRetryable(error) && stillPresent.attempts < this.maxAttempts ? 'pending' : 'failed';
+          stillPresent.last_error = describeError(error);
+          blockedConversations.add(stillPresent.conversation_id);
+          blocked = true;
+          this.notifyChange();
+        }
       }
     }
 
     this.notifyChange();
     return { sent, remaining: this.items.length, blocked };
+  }
+
+  private pickNextSendable(blockedConversations: Set<string>): OutboxItem | null {
+    for (const item of this.items) {
+      if (blockedConversations.has(item.conversation_id)) continue;
+      if (item.status === 'failed') {
+        blockedConversations.add(item.conversation_id);
+        continue;
+      }
+      return item;
+    }
+    return null;
   }
 
   private acknowledgeNow(ack: MessageAck): boolean {

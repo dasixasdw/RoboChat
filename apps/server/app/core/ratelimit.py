@@ -18,14 +18,14 @@ import time
 from collections import defaultdict, deque
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 import structlog
 from redis.asyncio import Redis
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
-from starlette.types import ASGIApp
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.config import Settings
 from app.core.errors import ErrorCode, error_payload
@@ -89,21 +89,33 @@ class InMemoryRateLimiter:
         self._buckets.clear()
 
 
+_REDIS_FIXED_WINDOW_LUA = """
+local current = redis.call('INCR', KEYS[1])
+if current == 1 then
+    redis.call('EXPIRE', KEYS[1], ARGV[1])
+end
+local ttl = redis.call('TTL', KEYS[1])
+if ttl < 0 then
+    redis.call('EXPIRE', KEYS[1], ARGV[1])
+    ttl = tonumber(ARGV[1])
+end
+return {current, ttl}
+"""
+
+
 class RedisRateLimiter:
-    """Redis 固定窗口限流（多实例共享）。"""
+    """Redis 固定窗口限流（多实例共享；兼容 Redis 6/7，原子 INCR+EXPIRE）。"""
 
     def __init__(self, client: Redis) -> None:
         self._client = client
 
     async def hit(self, key: str, *, limit: int, window_seconds: int) -> RateLimitResult:
         bucket = f"ratelimit:{key}:{window_seconds}"
-        pipe = self._client.pipeline()
-        pipe.incr(bucket)
-        pipe.expire(bucket, window_seconds, nx=True)
-        count = int((await pipe.execute())[0])
+        raw: Any = await self._client.eval(_REDIS_FIXED_WINDOW_LUA, 1, bucket, window_seconds)
+        count = int(raw[0])
+        ttl = int(raw[1])
         if count > limit:
-            ttl = await self._client.ttl(bucket)
-            return RateLimitResult(False, 0, max(1, int(ttl)))
+            return RateLimitResult(False, 0, max(1, ttl))
         return RateLimitResult(True, max(0, limit - count), 0)
 
 
@@ -147,6 +159,101 @@ def client_key(request: Request) -> str:
     return f"ip:{host}"
 
 
+def _body_limit_for_path(path: str, settings: Settings) -> int:
+    files_prefix = f"{settings.api_prefix.rstrip('/')}/files"
+    if path.startswith(files_prefix):
+        return settings.files_max_bytes + 4096
+    return settings.http_max_body_bytes
+
+
+class _BodyTooLargeError(Exception):
+    def __init__(self, limit: int, received: int) -> None:
+        super().__init__("request body too large")
+        self.limit = limit
+        self.received = received
+
+
+class BodySizeLimitMiddleware:
+    """纯 ASGI 请求体上限中间件：同时拦截 Content-Length 与 chunked 流式超大请求。
+
+    独立于限流开关（`RATE_LIMIT_ENABLED=false` 时仍强制生效），防止无 Content-Length
+    的 Transfer-Encoding: chunked 上传耗尽服务端内存。
+    """
+
+    def __init__(self, app: ASGIApp, settings: Settings) -> None:
+        self._app = app
+        self._settings = settings
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self._app(scope, receive, send)
+            return
+
+        path = str(scope.get("path", ""))
+        if is_exempt(path):
+            await self._app(scope, receive, send)
+            return
+
+        limit = _body_limit_for_path(path, self._settings)
+        if limit <= 0:
+            await self._app(scope, receive, send)
+            return
+
+        headers = {k.lower(): v for k, v in scope.get("headers", ())}
+        raw_cl = headers.get(b"content-length")
+        if raw_cl is not None:
+            try:
+                declared = int(raw_cl.decode("ascii"))
+            except (UnicodeDecodeError, ValueError):
+                declared = 0
+            if declared > limit:
+                response = JSONResponse(
+                    status_code=413,
+                    content=error_payload(
+                        ErrorCode.PAYLOAD_TOO_LARGE,
+                        "请求体超过上限",
+                        retryable=False,
+                        detail={"limit_bytes": limit, "content_length": declared},
+                    ),
+                )
+                await response(scope, receive, send)
+                return
+
+        received = 0
+        response_started = False
+
+        async def limited_receive() -> Message:
+            nonlocal received
+            message = await receive()
+            if message["type"] == "http.request":
+                chunk = message.get("body", b"")
+                received += len(chunk)
+                if received > limit:
+                    raise _BodyTooLargeError(limit, received)
+            return message
+
+        async def tracked_send(message: Message) -> None:
+            nonlocal response_started
+            if message["type"] == "http.response.start":
+                response_started = True
+            await send(message)
+
+        try:
+            await self._app(scope, limited_receive, tracked_send)
+        except _BodyTooLargeError as exc:
+            if not response_started:
+                response = JSONResponse(
+                    status_code=413,
+                    content=error_payload(
+                        ErrorCode.PAYLOAD_TOO_LARGE,
+                        "请求体超过上限",
+                        retryable=False,
+                        detail={"limit_bytes": exc.limit, "received_bytes": exc.received},
+                    ),
+                )
+                await response(scope, receive, send)
+
+
 class RateLimitMiddleware(BaseHTTPMiddleware):
     """在业务处理前做限流；超限返回 429 + Retry-After。"""
 
@@ -177,11 +284,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         except ValueError:
             return None
         path = request.url.path
-        limit = (
-            self._settings.files_max_bytes + 4096
-            if path.startswith("/api/v1/files")
-            else self._settings.http_max_body_bytes
-        )
+        limit = _body_limit_for_path(path, self._settings)
         if limit <= 0 or length <= limit:
             return None
         return JSONResponse(
@@ -195,12 +298,15 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         )
 
     async def dispatch(self, request: Request, call_next):  # type: ignore[no-untyped-def]
-        if self._disabled or is_exempt(request.url.path):
+        if is_exempt(request.url.path):
             return await call_next(request)
 
         oversize = self._oversize_response(request)
         if oversize is not None:
             return oversize
+
+        if self._disabled:
+            return await call_next(request)
 
         name, limit, window = policy_for(request.url.path, self._settings)
         if limit <= 0:
@@ -244,6 +350,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
 
 __all__ = [
+    "BodySizeLimitMiddleware",
     "DisabledRateLimiter",
     "InMemoryRateLimiter",
     "RateLimitMiddleware",

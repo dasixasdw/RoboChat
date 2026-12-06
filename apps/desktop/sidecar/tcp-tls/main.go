@@ -20,6 +20,7 @@ import (
 	"net"
 	"os"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -71,7 +72,17 @@ func newClientConfig(serverAddr, caPath string) (*tls.Config, error) {
 func proxyClient(client net.Conn, serverAddr string, config *tls.Config, logger *log.Logger) {
 	defer client.Close()
 
-	server, err := tls.DialWithDialer(&net.Dialer{Timeout: 10 * time.Second}, "tcp", serverAddr, config)
+	if tcpConn, ok := client.(*net.TCPConn); ok {
+		_ = tcpConn.SetKeepAlive(true)
+		_ = tcpConn.SetKeepAlivePeriod(30 * time.Second)
+	}
+
+	server, err := tls.DialWithDialer(
+		&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second},
+		"tcp",
+		serverAddr,
+		config,
+	)
 	if err != nil {
 		logger.Printf("TLS 连接 %s 失败: %v", serverAddr, err)
 		return
@@ -79,16 +90,19 @@ func proxyClient(client net.Conn, serverAddr string, config *tls.Config, logger 
 	defer server.Close()
 	logger.Printf("TLS 已建立: %s（曲线 %s）", serverAddr, tlsVersionName(server.ConnectionState()))
 
-	done := make(chan struct{}, 2)
+	var wg sync.WaitGroup
+	wg.Add(2)
 	go func() {
+		defer wg.Done()
 		_, _ = io.Copy(server, client)
-		done <- struct{}{}
+		_ = server.Close()
 	}()
 	go func() {
+		defer wg.Done()
 		_, _ = io.Copy(client, server)
-		done <- struct{}{}
+		_ = client.Close()
 	}()
-	<-done
+	wg.Wait()
 }
 
 func tlsVersionName(state tls.ConnectionState) string {
@@ -131,15 +145,19 @@ func main() {
 	fmt.Printf("PORT=%d\n", listener.Addr().(*net.TCPAddr).Port)
 	_ = os.Stdout.Sync()
 
-	for {
-		client, err := listener.Accept()
-		if err != nil {
-			if strings.Contains(err.Error(), "use of closed network connection") {
-				return
-			}
-			logger.Printf("accept 失败: %v", err)
-			continue
-		}
-		go proxyClient(client, *serverAddr, config, logger)
+	// 每个 sidecar 仅服务父进程单次连接：接受首个连接后立即关闭监听，
+	// 防止同机其他低权限进程持续借用明文回环入口或发起连接洪泛。
+	if tcpListener, ok := listener.(*net.TCPListener); ok {
+		_ = tcpListener.SetDeadline(time.Now().Add(15 * time.Second))
 	}
+	client, err := listener.Accept()
+	if err != nil {
+		if strings.Contains(err.Error(), "use of closed network connection") {
+			return
+		}
+		logger.Printf("accept 失败: %v", err)
+		return
+	}
+	_ = listener.Close()
+	proxyClient(client, *serverAddr, config, logger)
 }

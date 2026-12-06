@@ -8,8 +8,14 @@
  */
 
 import { getPlatform } from '../../shared/platform';
+import { useAuthStore } from '../auth/store';
 
 export const AI_CONFIG_STORAGE_KEY = 'botchat.ai.config.v1';
+
+function storageKey(userId?: string | null): string {
+  const uid = (userId ?? useAuthStore.getState().user?.id ?? '').trim();
+  return uid.length > 0 ? `${AI_CONFIG_STORAGE_KEY}.${uid}` : AI_CONFIG_STORAGE_KEY;
+}
 
 export interface AIClientConfig {
   apiKey: string;
@@ -34,24 +40,27 @@ export function parseAIConfig(raw: string | null): AIClientConfig {
   }
 }
 
-export async function loadAIConfig(): Promise<AIClientConfig> {
+export async function loadAIConfig(userId?: string | null): Promise<AIClientConfig> {
   try {
-    return parseAIConfig(await getPlatform().secure.get(AI_CONFIG_STORAGE_KEY));
+    return parseAIConfig(await getPlatform().secure.get(storageKey(userId)));
   } catch {
     return { ...EMPTY_CONFIG };
   }
 }
 
-export async function saveAIConfig(config: AIClientConfig): Promise<AIClientConfig> {
+export async function saveAIConfig(
+  config: AIClientConfig,
+  userId?: string | null,
+): Promise<AIClientConfig> {
   const normalized: AIClientConfig = {
     apiKey: config.apiKey.trim(),
     model: config.model.trim().slice(0, 128),
   };
   if (normalized.apiKey.length === 0) throw new Error('请先输入 AI API Key');
-  await getPlatform().secure.set(AI_CONFIG_STORAGE_KEY, JSON.stringify(normalized));
+  await getPlatform().secure.set(storageKey(userId), JSON.stringify(normalized));
   return normalized;
 }
 
-export async function clearAIConfig(): Promise<void> {
-  await getPlatform().secure.remove(AI_CONFIG_STORAGE_KEY);
+export async function clearAIConfig(userId?: string | null): Promise<void> {
+  await getPlatform().secure.remove(storageKey(userId));
 }
