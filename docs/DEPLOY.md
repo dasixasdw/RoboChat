@@ -96,6 +96,18 @@ grep -E '^(POSTGRES_PASSWORD|JWT_SECRET|AI_RUN_ENCRYPTION_KEY)=' deploy/.env.pro
 
 ## 4. 构建并启动
 
+### 国内构建加速（可选）
+
+若服务器访问 `pypi.org` 慢，在 `deploy/.env.prod` 增加：
+
+```bash
+UV_INDEX_URL=https://mirrors.cloud.tencent.com/pypi/simple
+```
+
+`compose.prod.yml` 会把该值作为 build arg 传给 `Dockerfile.server`，依赖通过镜像源安装（仍按 `uv.lock` 的 hash 校验）。不设置时默认走官方 PyPI，CI/海外构建不受影响。
+
+
+
 ```bash
 cd /srv/robochat
 docker compose -f deploy/compose.prod.yml --env-file deploy/.env.prod up -d --build

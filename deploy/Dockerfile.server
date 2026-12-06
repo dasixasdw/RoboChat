@@ -33,7 +33,13 @@ WORKDIR /app
 
 # 先装依赖（利用镜像层缓存）
 COPY apps/server/pyproject.toml apps/server/uv.lock ./
-RUN uv sync --frozen --no-dev
+# 依赖安装：默认官方 PyPI；国内构建可传 --build-arg UV_INDEX_URL=<镜像>
+# 先用 uv export 生成带 hash 的 requirements，再用镜像源安装，避免 uv.lock 锁定
+# files.pythonhosted.org 导致 --frozen 无法走镜像。
+ARG UV_INDEX_URL=https://pypi.org/simple
+RUN uv export --frozen --no-dev --no-emit-project --format requirements-txt -o /tmp/requirements.txt \
+    && uv venv /app/.venv \
+    && uv pip install --python /app/.venv/bin/python --index-url "${UV_INDEX_URL}" -r /tmp/requirements.txt
 
 # 再拷贝源码、迁移与入口脚本
 COPY apps/server/app ./app
