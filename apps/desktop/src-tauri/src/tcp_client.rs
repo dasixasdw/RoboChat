@@ -3,23 +3,25 @@
 //! 协议与服务端 `app/modules/realtime/frame.py` 完全一致：
 //! `[len:u32 BE][flags:u8][body]`，flags bit0 表示 body 是 zlib 压缩的 JSON。
 //!
-//! 职责边界：Rust 只做「字节流 ↔ JSON 帧」与连接生命周期；重连、鉴权、
-//! 心跳、状态机全部由前端 `ChatSocket` 负责（与 WebSocket 路径共用）。
-//!
-//! 前端通过 `tcp_connect` / `tcp_send` / `tcp_close` 调用，接收事件：
-//! - `tcp://open`：TCP 已连接（前端随后发 auth 帧）
-//! - `tcp://frame`：一帧 JSON 文本
-//! - `tcp://close`：连接断开（前端据此重连）
+//! TLS 由随包分发的 Go 小代理（`robochat-tcp-tls`）负责：
+//! 本机明文 `<->` Rust 帧编解码，代理 `<->` 服务器 8443 走 TLS 1.3
+//! （优先 X25519MLKEM768，回退 X25519）。这样 Rust 侧不依赖 aws-lc/OpenSSL，
+//! Windows 构建稳定；CA 通过代理内置，不依赖系统证书库。
 
 use std::io::{Read, Write};
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::time::Duration;
 
 use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
 use flate2::Compression;
 use serde_json::Value;
-use tauri::{AppHandle, Emitter, State};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tauri::path::BaseDirectory;
+use tauri::{AppHandle, Emitter, Manager, State};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
+use tokio::process::Command;
 use tokio::sync::mpsc;
 
 const HEADER_SIZE: usize = 5;
@@ -114,12 +116,75 @@ async fn read_frame(reader: &mut tokio::net::tcp::OwnedReadHalf) -> Result<Value
     decode_body(&body, flags)
 }
 
+/// 查找随包分发的 Go TLS 代理：
+/// 1) `ROBOCHAT_TCP_TLS_BIN` 环境变量（开发/测试覆盖）
+/// 2) 安装包资源目录 `binaries/robochat-tcp-tls.exe`
+/// 3) 开发态 `src-tauri/binaries/robochat-tcp-tls.exe`
+fn resolve_sidecar(app: &AppHandle) -> Result<PathBuf, String> {
+    if let Ok(path) = std::env::var("ROBOCHAT_TCP_TLS_BIN") {
+        let path = PathBuf::from(path);
+        if path.exists() {
+            return Ok(path);
+        }
+    }
+    if let Ok(resource) = app
+        .path()
+        .resolve("binaries/robochat-tcp-tls.exe", BaseDirectory::Resource)
+    {
+        if resource.exists() {
+            return Ok(resource);
+        }
+    }
+    let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("binaries")
+        .join("robochat-tcp-tls.exe");
+    if dev.exists() {
+        return Ok(dev);
+    }
+    Err("找不到 robochat-tcp-tls 代理（请先运行 scripts/build-tcp-tls.ps1）".to_string())
+}
+
+/// 启动客户端 TLS 代理，返回本机明文端口（child 需存活到连接结束）。
+async fn start_sidecar(
+    app: &AppHandle,
+    server: &str,
+) -> Result<(u16, tokio::process::Child), String> {
+    let path = resolve_sidecar(app)?;
+    let mut child = Command::new(&path)
+        .arg("--server")
+        .arg(server)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|error| format!("启动 TCP TLS 代理失败: {error}"))?;
+
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "TCP TLS 代理没有 stdout".to_string())?;
+    let mut lines = BufReader::new(stdout).lines();
+    let line = tokio::time::timeout(Duration::from_secs(5), lines.next_line())
+        .await
+        .map_err(|_| "TCP TLS 代理启动超时".to_string())?
+        .map_err(|error| format!("读取代理端口失败: {error}"))?
+        .ok_or_else(|| "TCP TLS 代理未输出端口".to_string())?;
+
+    let port = line
+        .strip_prefix("PORT=")
+        .ok_or_else(|| format!("TCP TLS 代理输出非法: {line}"))?
+        .trim()
+        .parse::<u16>()
+        .map_err(|_| format!("TCP TLS 代理端口非法: {line}"))?;
+    Ok((port, child))
+}
+
 struct ConnectionHandle {
     tx: mpsc::UnboundedSender<String>,
     task: tauri::async_runtime::JoinHandle<()>,
 }
 
-/// 进程内单连接状态；新连接会先关闭旧连接。
+/// 进程内单连接状态；新连接会先关闭旧连接与旧代理进程。
 #[derive(Default)]
 pub struct TcpState {
     inner: std::sync::Mutex<Option<ConnectionHandle>>,
@@ -130,8 +195,10 @@ pub async fn tcp_connect(
     app: AppHandle,
     state: State<'_, TcpState>,
     url: String,
+    tls: Option<bool>,
 ) -> Result<(), String> {
     let addr = normalize_addr(&url)?;
+    let use_tls = tls.unwrap_or(true);
 
     if let Some(previous) = state.inner.lock().unwrap().take() {
         previous.task.abort();
@@ -140,7 +207,20 @@ pub async fn tcp_connect(
     let (tx, mut rx) = mpsc::unbounded_channel::<String>();
     let event_app = app.clone();
     let task = tauri::async_runtime::spawn(async move {
-        let stream = match TcpStream::connect(&addr).await {
+        // TLS 模式：先拉起本机代理，再连它的明文端口。
+        let (connect_addr, _proxy) = if use_tls {
+            match start_sidecar(&event_app, &addr).await {
+                Ok((port, child)) => (format!("127.0.0.1:{port}"), Some(child)),
+                Err(error) => {
+                    let _ = event_app.emit("tcp://close", error);
+                    return;
+                }
+            }
+        } else {
+            (addr.clone(), None)
+        };
+
+        let stream = match TcpStream::connect(&connect_addr).await {
             Ok(stream) => stream,
             Err(error) => {
                 let _ = event_app.emit("tcp://close", format!("连接失败: {error}"));
@@ -186,6 +266,7 @@ pub async fn tcp_connect(
             }
         }
         writer_task.abort();
+        // _proxy 在此 drop：kill_on_drop 会结束 Go 代理进程。
     });
 
     *state.inner.lock().unwrap() = Some(ConnectionHandle { tx, task });
@@ -255,10 +336,10 @@ mod tests {
     #[test]
     fn normalize_addr_accepts_prefix() {
         assert_eq!(
-            normalize_addr("tcp://1.2.3.4:8001").unwrap(),
-            "1.2.3.4:8001"
+            normalize_addr("tcp://1.2.3.4:8443").unwrap(),
+            "1.2.3.4:8443"
         );
-        assert_eq!(normalize_addr("1.2.3.4:8001/").unwrap(), "1.2.3.4:8001");
+        assert_eq!(normalize_addr("1.2.3.4:8443/").unwrap(), "1.2.3.4:8443");
         assert!(normalize_addr("1.2.3.4").is_err());
     }
 }

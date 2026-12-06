@@ -26,7 +26,7 @@ function emit(name: string, payload: unknown): void {
 
 async function waitForConnect(socket: TcpSocket): Promise<void> {
   await vi.waitFor(() => {
-    expect(state.invoke).toHaveBeenCalledWith('tcp_connect', { url: socket['url'] });
+    expect(state.invoke).toHaveBeenCalledWith('tcp_connect', { url: socket['url'], tls: true });
   });
 }
 

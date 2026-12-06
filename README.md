@@ -130,7 +130,7 @@ NSIS *-setup.exe（当前用户安装、免管理员）或 MSI（机器级安装
 | 服务端 | Python 3.13 + FastAPI + Pydantic v2 + SQLAlchemy 2（async）+ Alembic |
 | 数据库 | PostgreSQL 16+（开发体验可用 SQLite） |
 | 缓存 / 总线 | Redis 7+（不可用时自动降级） |
-| 实时通信 | 桌面端：自定义 TCP Socket（长度前缀 + zlib）+ 事件协议 v1；Web/兼容：原生 WebSocket |
+| 实时通信 | 桌面端：自定义 TCP Socket（TLS 1.3 / X25519MLKEM768，长度前缀 + zlib）+ 事件协议 v1；Web/兼容：原生 WebSocket |
 | 契约生成 | openapi-typescript（REST）+ JSON Schema → TypeScript（WS） |
 | AI 接入（M2） | OpenAI 兼容协议（DeepSeek/Qwen/OpenAI/vLLM 等），本地 Ollama 兜底 |
 | CI | GitHub Actions：服务端 / 前端 / 契约 / Windows 桌面构建 |

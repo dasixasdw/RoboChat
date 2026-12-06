@@ -74,6 +74,21 @@ jobs:
           "ROBOCHAT_CERT_THUMBPRINT=$($cert.Thumbprint)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           Write-Host "Imported certificate: $($cert.Subject) ($($cert.Thumbprint))"
 
+      - name: Write client TLS CA
+        shell: pwsh
+        env:
+          ROBOCHAT_CA_CERT: ${{ secrets.ROBOCHAT_CA_CERT }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:ROBOCHAT_CA_CERT)) {
+            throw "缺少仓库 Secret ROBOCHAT_CA_CERT（客户端内置 CA，PEM 文本）"
+          }
+          New-Item -ItemType Directory -Force apps/desktop/src-tauri/certs | Out-Null
+          [IO.File]::WriteAllText("apps/desktop/src-tauri/certs/ca.crt", $env:ROBOCHAT_CA_CERT.Trim() + "`n", [Text.UTF8Encoding]::new($false))
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "stable"
+
       - name: Build Tauri app
         shell: pwsh
         env:

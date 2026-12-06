@@ -8,7 +8,9 @@ export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || DEFAULT_API_BAS
 export const WS_URL =
   import.meta.env.VITE_WS_URL || `${API_BASE_URL.replace(/^http/, 'ws')}/ws`;
 
-const DEFAULT_TCP_PORT = '8001';
+export const TCP_TLS = import.meta.env.VITE_TCP_TLS !== 'false';
+
+const DEFAULT_TCP_PORT = TCP_TLS ? '8443' : '8001';
 
 /** 从 HTTP(S) base URL 推导 TCP 地址：同主机 + 默认 8001 端口。 */
 export function deriveTcpUrl(apiBaseUrl: string, port: string = DEFAULT_TCP_PORT): string {

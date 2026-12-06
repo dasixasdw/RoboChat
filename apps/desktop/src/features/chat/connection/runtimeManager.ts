@@ -13,7 +13,7 @@ import type { AnyWSEvent, OutgoingEventInit } from '@robochat/ws-protocol';
 import { create } from 'zustand';
 
 import { getAccessToken } from '../../auth/store';
-import { TCP_URL, WS_URL } from '../../../shared/config';
+import { TCP_TLS, TCP_URL, WS_URL } from '../../../shared/config';
 import { isTauriRuntime } from '../../../shared/platform';
 import { createTcpSocketFactory } from './tcpSocket';
 
@@ -148,7 +148,7 @@ export async function startRuntime(userId: string, deps: RuntimeDeps): Promise<v
   const useTcp = isTauriRuntime();
   socket = new ChatSocket({
     url: useTcp ? TCP_URL : WS_URL,
-    webSocketFactory: useTcp ? createTcpSocketFactory() : undefined,
+    webSocketFactory: useTcp ? createTcpSocketFactory(TCP_TLS) : undefined,
     getToken: () => getAccessToken(),
     onEvent: (event) => {
       if (gen !== generation) return; // 代次保护：旧 runtime 事件丢弃

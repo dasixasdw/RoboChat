@@ -152,6 +152,9 @@ jobs:
           version: 10
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "stable"
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
         with:
@@ -160,6 +163,9 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Build frontend（tauri 编译期需要 frontendDist）
         run: pnpm --filter @robochat/desktop build
+      - name: Build TCP TLS sidecar
+        shell: pwsh
+        run: ./scripts/build-tcp-tls.ps1
       - name: Cargo check
         run: cargo check
         working-directory: apps/desktop/src-tauri

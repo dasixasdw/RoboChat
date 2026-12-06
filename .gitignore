@@ -73,3 +73,7 @@ apps/gateway/target/
 robochat-dev.db*
 uv-smoke.db*
 verify.db*
+apps/desktop/src-tauri/binaries/
+deploy/tls/*.key
+deploy/tls/*.crt
+apps/desktop/sidecar/tcp-tls/ca.crt

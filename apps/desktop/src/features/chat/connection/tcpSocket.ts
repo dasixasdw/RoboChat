@@ -22,7 +22,10 @@ export class TcpSocket implements WebSocketLike {
   private unlisteners: UnlistenFn[] = [];
   private disposed = false;
 
-  constructor(private readonly url: string) {
+  constructor(
+    private readonly url: string,
+    private readonly tls: boolean = true,
+  ) {
     void this.start();
   }
 
@@ -42,7 +45,7 @@ export class TcpSocket implements WebSocketLike {
           this.finish(String(event.payload ?? '连接已断开'));
         }),
       ]);
-      await invoke('tcp_connect', { url: this.url });
+      await invoke('tcp_connect', { url: this.url, tls: this.tls });
     } catch (error) {
       this.onerror?.(error);
       this.finish(error instanceof Error ? error.message : String(error));
@@ -84,6 +87,6 @@ export class TcpSocket implements WebSocketLike {
 }
 
 /** 供 `ChatSocket.webSocketFactory` 使用：每次连接尝试创建一个新的 TcpSocket。 */
-export function createTcpSocketFactory(): (url: string) => WebSocketLike {
-  return (url) => new TcpSocket(url);
+export function createTcpSocketFactory(tls = true): (url: string) => WebSocketLike {
+  return (url) => new TcpSocket(url, tls);
 }

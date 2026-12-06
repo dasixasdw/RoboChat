@@ -124,7 +124,23 @@ environment:
 > 注意：TCP 传输目前是明文（与 HTTP 部署一致），JWT 与消息内容会经过网络。
 > 生产建议后续加 TLS 终端（如 stunnel / Caddy layer4）或在应用层加 TLS。
 
-## 7. 测试
+## 7. TLS（8443，X25519MLKEM768）
+
+外部不再直连 8001，而是连 `tcp-tls` 服务（`deploy/tcp-tls`）：
+
+```
+桌面 Rust/前端 ──明文──> 本机 Go 代理 ──TLS 1.3──> 服务器 8443 ──明文内网──> server:8001
+```
+
+- 服务器：Go `crypto/tls`，`MinVersion=TLS1.3`，`CurvePreferences=[X25519MLKEM768, X25519]`；
+- 客户端：随包分发 Go 代理（`apps/desktop/sidecar/tcp-tls`），内置 CA（`certs/ca.crt`），
+  同样优先 `X25519MLKEM768`，不支持时回退 X25519；
+- 证书：自签 CA + 服务器证书（SAN 含 IP/域名），见 `deploy/Caddyfile.tls` 与 `scripts/gen_tls.py`；
+- HTTP/WS 也由 Caddy 用同一张证书提供 HTTPS（Caddy ≥2.10 默认支持 PQ 混合组）。
+
+安全说明：TLS 终止在服务器，**不替代 E2EE**；消息内容仍由客户端逐接收者信封加密。
+
+## 8. 测试
 
 - `apps/server/tests/unit/test_tcp_frame.py`：帧编解码、压缩、半包/粘包、超长帧、压缩炸弹。
 - `apps/server/tests/integration/test_tcp_transport.py`：TCP 鉴权、粘包、压缩帧、ping/pong、

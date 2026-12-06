@@ -104,6 +104,27 @@ services:
       retries: 3
       start_period: 15s
 
+
+  tcp-tls:
+    # 自定义 TCP 的 TLS 终端：TLS 1.3 + X25519MLKEM768 -> server:8001（明文内网）
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.tcp-tls
+    image: ${ROBOCHAT_TCP_TLS_IMAGE:-robochat-tcp-tls:latest}
+    restart: unless-stopped
+    depends_on:
+      - server
+    environment:
+      TCP_TLS_LISTEN: ":8443"
+      TCP_TLS_UPSTREAM: "server:8001"
+      TCP_TLS_CERT: /certs/server.crt
+      TCP_TLS_KEY: /certs/server.key
+    volumes:
+      - ./tls:/certs:ro
+    ports:
+      # 客户端直连 TLS 端口；外网需安全组放行 8443
+      - "${TCP_TLS_BIND_ADDR:-${BIND_ADDR:-127.0.0.1}}:8443:8443"
+
 volumes:
   robochat_pg_prod:
   robochat_redis_prod:
