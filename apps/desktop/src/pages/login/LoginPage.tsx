@@ -3,6 +3,7 @@ import { Button } from '@robochat/ui';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 
+import { QuantizedLogoField } from '../../features/brand/QuantizedLogoField';
 import { login, register } from '../../features/auth/api';
 import { isAuthenticated, useAuthStore } from '../../features/auth/store';
 import { API_BASE_URL } from '../../shared/config';
@@ -54,8 +55,22 @@ export function LoginPage() {
   }
 
   return (
-    <div className="rc-page flex h-full items-center justify-center app-background px-6">
-      <div className="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900/70 p-8 shadow-2xl backdrop-blur">
+    <div className="rc-page flex h-full items-center justify-center app-background px-6 py-10">
+      <div className="grid w-full max-w-5xl items-center gap-8 lg:grid-cols-[1.15fr_0.85fr]">
+        <section className="rc-card hidden h-[30rem] overflow-hidden rounded-2xl p-1 lg:block">
+          <div className="relative h-full overflow-hidden rounded-[15px] bg-slate-950/60">
+            <QuantizedLogoField />
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between p-5">
+              <div>
+                <p className="font-mono text-[10px] tracking-[0.18em] text-cyan-300/80">QUANTIZED LINE FIELD</p>
+                <p className="mt-1 text-xs text-slate-400">移动指针 · 粒子扩散 / 重组</p>
+              </div>
+              <span className="font-mono text-[10px] text-slate-600">01 / 04</span>
+            </div>
+          </div>
+        </section>
+
+        <div className="mx-auto w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900/70 p-8 shadow-2xl backdrop-blur">
         <header className="mb-8 text-center">
           <h1 className="text-2xl font-semibold tracking-tight text-white">{APP_NAME}</h1>
           <p className="mt-2 text-sm text-slate-400">
@@ -132,6 +147,7 @@ export function LoginPage() {
           </button>
           <span title={API_BASE_URL}>服务端：{API_BASE_URL.replace(/^https?:\/\//, '')}</span>
         </div>
+      </div>
       </div>
     </div>
   );
