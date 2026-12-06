@@ -197,7 +197,7 @@ class FileService:
             # 物理对象始终以 octet-stream 保存：服务端不解释密文内容
             await self._storage.save(storage_key, data, content_type=_FALLBACK_CONTENT_TYPE)
 
-        _share_token, share_token_hash = _new_share_token()
+        share_token, share_token_hash = _new_share_token()
         expires_at: datetime | None = None
         if self._settings.files_retention_days > 0:
             expires_at = datetime.now(UTC) + timedelta(days=self._settings.files_retention_days)
@@ -299,7 +299,7 @@ class FileService:
         复用源文件的 `storage_key`：物理密文仍只有一份，但新增一行 owner 记账，
         因此原上传者删除源文件时不会误删表情包依赖的密文。
         """
-        share_token, share_token_hash = _new_share_token()
+        _share_token, share_token_hash = _new_share_token()
         record = await self._repo.create(
             owner_id=owner_id,
             filename=source.filename,
