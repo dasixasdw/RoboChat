@@ -18,7 +18,7 @@ describe('X25519 + ML-KEM-1024 hybrid KEM', () => {
     const { cipherText, sharedSecret } = await provider.encapsulate(recipient.publicKey);
     const payload = JSON.parse(new TextDecoder().decode(cipherText)) as Record<string, string>;
     const mlKem = base64ToBytes(payload.m ?? '');
-    mlKem[0] ^= 0x01;
+    mlKem[0] = (mlKem[0] ?? 0) ^ 0x01;
     payload.m = bytesToBase64(mlKem);
     const recovered = await provider.decapsulate(
       utf8(JSON.stringify(payload)),
