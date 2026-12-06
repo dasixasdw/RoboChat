@@ -82,9 +82,7 @@ async def admin_users(
     if online is not None:
         online_ids = await presence.online_user_ids()
         if online:
-            statement = statement.where(
-                User.id.in_(online_ids) if online_ids else User.id.in_([])
-            )
+            statement = statement.where(User.id.in_(online_ids) if online_ids else User.id.in_([]))
         elif online_ids:
             statement = statement.where(User.id.notin_(online_ids))
 
