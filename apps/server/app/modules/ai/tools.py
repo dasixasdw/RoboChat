@@ -46,9 +46,7 @@ class Tool(Protocol):
 
 _TIME_PARAMETERS = {
     "type": "object",
-    "properties": {
-        "timezone": {"type": "string", "description": "IANA 时区，例如 Asia/Shanghai"}
-    },
+    "properties": {"timezone": {"type": "string", "description": "IANA 时区，例如 Asia/Shanghai"}},
     "additionalProperties": False,
 }
 
@@ -109,9 +107,7 @@ def _validate_arguments(parameters: dict[str, Any], arguments: dict[str, Any]) -
             _raise_type(name, "string")
         if expected == "integer" and (isinstance(value, bool) or not isinstance(value, int)):
             _raise_type(name, "integer")
-        if expected == "number" and (
-            isinstance(value, bool) or not isinstance(value, int | float)
-        ):
+        if expected == "number" and (isinstance(value, bool) or not isinstance(value, int | float)):
             _raise_type(name, "number")
         if expected == "boolean" and not isinstance(value, bool):
             _raise_type(name, "boolean")
@@ -158,9 +154,7 @@ class CalculatorTool:
     async def execute(self, arguments: dict[str, Any]) -> Any:
         expression = str(arguments["expression"]).strip()
         if not expression:
-            raise AppError(
-                ErrorCode.TOOL_VALIDATION_ERROR, "表达式不能为空", status_code=422
-            )
+            raise AppError(ErrorCode.TOOL_VALIDATION_ERROR, "表达式不能为空", status_code=422)
         try:
             return {"result": _safe_eval(expression)}
         except AppError:

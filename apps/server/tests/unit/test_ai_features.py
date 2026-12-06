@@ -39,9 +39,7 @@ class _FakeProvider:
     ) -> AsyncIterator[ProviderChunk]:
         raise NotImplementedError
 
-    async def stream_texts(
-        self, request: AIChatRequest, api_key: str | None
-    ) -> AsyncIterator[str]:
+    async def stream_texts(self, request: AIChatRequest, api_key: str | None) -> AsyncIterator[str]:
         raise NotImplementedError
 
 
@@ -66,9 +64,7 @@ def test_parse_summary_accepts_plain_json() -> None:
 
 
 def test_parse_summary_accepts_markdown_fence() -> None:
-    out = AIFeatureService._parse_summary(
-        '```json\n{"summary":"一个总结"}\n```'
-    )
+    out = AIFeatureService._parse_summary('```json\n{"summary":"一个总结"}\n```')
 
     assert out.summary == "一个总结"
     assert out.key_points == []
@@ -162,9 +158,7 @@ async def test_feature_service_rejects_empty_transcript() -> None:
     with pytest.raises(AppError) as exc:
         await service.summarize(
             user=object(),  # type: ignore[arg-type]
-            payload=AIFeatureRequest(
-                messages=[{"role": "user", "content": "   "}]
-            ),
+            payload=AIFeatureRequest(messages=[{"role": "user", "content": "   "}]),
             api_key="sk-test",
         )
 

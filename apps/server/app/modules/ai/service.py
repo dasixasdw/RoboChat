@@ -151,11 +151,7 @@ class AIFeatureService:
 
     def _build_messages(self, payload: AIFeatureRequest, prompt: str) -> list[AIMessage]:
         """把聊天记录封装成单条 user 消息，并优先保留最近内容。"""
-        records = [
-            (raw, raw.content.strip())
-            for raw in payload.messages
-            if raw.content.strip()
-        ]
+        records = [(raw, raw.content.strip()) for raw in payload.messages if raw.content.strip()]
         if not records:
             raise AppError(
                 ErrorCode.VALIDATION_ERROR,
@@ -166,10 +162,7 @@ class AIFeatureService:
         header = "聊天记录如下：\n"
         max_budget = min(
             32_000,
-            self._settings.ai_context_max_chars
-            - len(prompt)
-            - len(header)
-            - 2,
+            self._settings.ai_context_max_chars - len(prompt) - len(header) - 2,
         )
         if max_budget <= 0:
             raise AppError(
@@ -215,9 +208,7 @@ class AIFeatureService:
         provider_name = payload.provider or self._settings.ai_provider
         self._providers.build(provider_name)
         if provider_name != "ollama" and not (api_key or "").strip():
-            raise AppError(
-                ErrorCode.PROVIDER_ERROR, "请先输入 AI API Key", status_code=400
-            )
+            raise AppError(ErrorCode.PROVIDER_ERROR, "请先输入 AI API Key", status_code=400)
 
         request = AIChatRequest(
             messages=self._build_messages(payload, prompt),
@@ -255,9 +246,7 @@ class AIFeatureService:
                     status_code=502,
                 ) from exc
         if not isinstance(parsed, dict):
-            raise AppError(
-                ErrorCode.AI_FEATURE_ERROR, "模型返回的 JSON 不是对象", status_code=502
-            )
+            raise AppError(ErrorCode.AI_FEATURE_ERROR, "模型返回的 JSON 不是对象", status_code=502)
         return parsed
 
     @classmethod

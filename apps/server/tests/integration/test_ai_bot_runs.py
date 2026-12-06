@@ -194,9 +194,7 @@ class ToolCallingProvider:
     ) -> AsyncIterator[ProviderChunk]:
         raise NotImplementedError
 
-    async def stream_texts(
-        self, request: AIChatRequest, api_key: str | None
-    ) -> AsyncIterator[str]:
+    async def stream_texts(self, request: AIChatRequest, api_key: str | None) -> AsyncIterator[str]:
         raise NotImplementedError
 
 
@@ -653,9 +651,7 @@ async def test_bot_run_with_tools_executes_tool_loop(app: Any, client: AsyncClie
                 tool_calls=[
                     AIToolCall(
                         id="call_1",
-                        function=AIToolCallFunction(
-                            name="echo", arguments='{"text":"工具结果"}'
-                        ),
+                        function=AIToolCallFunction(name="echo", arguments='{"text":"工具结果"}'),
                     )
                 ],
             ),

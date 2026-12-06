@@ -16,9 +16,7 @@ class AIToolFunction(BaseModel):
 
     name: str = Field(min_length=1, max_length=64, description="工具名")
     description: str = Field(default="", max_length=1024, description="工具用途")
-    parameters: dict[str, Any] = Field(
-        default_factory=dict, description="JSON Schema 参数定义"
-    )
+    parameters: dict[str, Any] = Field(default_factory=dict, description="JSON Schema 参数定义")
 
 
 class AITool(BaseModel):

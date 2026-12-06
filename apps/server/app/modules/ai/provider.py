@@ -104,8 +104,7 @@ class AIProvider:
         payload: dict[str, Any] = {
             "model": request.model or self._default_model,
             "messages": [
-                message.model_dump(mode="json", exclude_none=True)
-                for message in request.messages
+                message.model_dump(mode="json", exclude_none=True) for message in request.messages
             ],
             "stream": stream,
         }
@@ -260,9 +259,7 @@ class AIProvider:
         message = choice.get("message")
         content = self._content(message.get("content") if isinstance(message, dict) else None)
         tool_calls = (
-            self._tool_calls(message.get("tool_calls"))
-            if isinstance(message, dict)
-            else None
+            self._tool_calls(message.get("tool_calls")) if isinstance(message, dict) else None
         )
         if len(content.strip()) == 0 and not tool_calls:
             raise AppError(

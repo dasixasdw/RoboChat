@@ -63,9 +63,7 @@ class _FakeProvider:
     ) -> AsyncIterator[ProviderChunk]:
         raise NotImplementedError
 
-    async def stream_texts(
-        self, request: AIChatRequest, api_key: str | None
-    ) -> AsyncIterator[str]:
+    async def stream_texts(self, request: AIChatRequest, api_key: str | None) -> AsyncIterator[str]:
         raise NotImplementedError
 
 
@@ -100,6 +98,7 @@ def test_default_registry_exposes_builtin_tools() -> None:
         "calculator",
         "echo",
     }
+
 
 def test_registry_rejects_duplicate_tool_names() -> None:
     registry = build_default_tool_registry()
@@ -138,9 +137,7 @@ async def test_runner_executes_tool_until_final_answer() -> None:
             ),
         ]
     )
-    provider.calls[0].usage = AIUsageOut(
-        prompt_tokens=10, completion_tokens=1, total_tokens=11
-    )
+    provider.calls[0].usage = AIUsageOut(prompt_tokens=10, completion_tokens=1, total_tokens=11)
     runner = ToolCallRunner(build_default_tool_registry(), _settings())
     request = AIChatRequest(
         messages=[{"role": "user", "content": "请回显 hi"}],
