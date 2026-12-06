@@ -26,7 +26,7 @@ logger = structlog.get_logger(__name__)
 class TcpTransport:
     """把 ``asyncio`` 的 StreamReader/StreamWriter 适配成实时传输。"""
 
-    __slots__ = ("_reader", "_settings", "_writer")
+    __slots__ = ("_reader", "_settings", "_writer", "bytes_in", "bytes_out")
 
     def __init__(
         self,
@@ -37,6 +37,9 @@ class TcpTransport:
         self._reader = reader
         self._writer = writer
         self._settings = settings
+        #: 网络可视化用的字节计数（帧头 + 帧体）
+        self.bytes_in = 0
+        self.bytes_out = 0
 
     async def receive_json(self) -> dict[str, Any]:
         header = await self._reader.readexactly(HEADER.size)
@@ -44,6 +47,7 @@ class TcpTransport:
         if length > self._settings.tcp_max_frame_bytes:
             raise FrameError("帧长度超过上限")
         body = await self._reader.readexactly(length)
+        self.bytes_in += HEADER.size + len(body)
         return decode_body(body, flags, max_frame_bytes=self._settings.tcp_max_frame_bytes)
 
     async def send_json(self, payload: dict[str, Any]) -> None:
@@ -55,6 +59,7 @@ class TcpTransport:
         )
         self._writer.write(data)
         await self._writer.drain()
+        self.bytes_out += len(data)
 
     async def close(self, code: int, reason: str) -> None:
         with contextlib.suppress(Exception):
@@ -68,9 +73,18 @@ async def start_tcp_server(settings: Settings) -> asyncio.Server:
 
     async def _handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         peer = writer.get_extra_info("peername")
+        peer_ip, peer_port = (None, None)
+        if isinstance(peer, tuple) and len(peer) >= 2:
+            peer_ip, peer_port = str(peer[0]), int(peer[1])
         transport = TcpTransport(reader, writer, settings)
         try:
-            await run_transport_session(transport, settings)
+            await run_transport_session(
+                transport,
+                settings,
+                transport_kind="tcp",
+                peer_ip=peer_ip,
+                peer_port=peer_port,
+            )
         except (asyncio.IncompleteReadError, ConnectionError):
             logger.info("tcp_client_disconnected", peer=str(peer))
         except FrameError as exc:

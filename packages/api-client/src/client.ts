@@ -22,6 +22,10 @@ export type MessageOut = Schemas['MessageOut'];
 export type MessagePageOut = Schemas['MessagePageOut'];
 export type MessageSendRequest = Schemas['MessageSendRequest'];
 export type SyncStateOut = Schemas['SyncStateOut'];
+export type NetworkOverviewOut = Schemas['NetworkOverviewOut'];
+export type NetworkConnectionOut = Schemas['NetworkConnectionOut'];
+export type NetworkHostOut = Schemas['NetworkHostOut'];
+export type NetworkServerOut = Schemas['NetworkServerOut'];
 export type SyncAfterOut = Schemas['SyncAfterOut'];
 export type UsageSummaryOut = Schemas['UsageSummaryOut'];
 export type UsageRecordOut = Schemas['UsageRecordOut'];
@@ -481,6 +485,12 @@ export class ApiClient {
     return this.request<MessageOut>(`/api/v1/messages/${messageId}/recall`, {
       method: 'POST',
     });
+  }
+
+  // ------------------------------------------------------------ 网络可视化
+  /** 网络拓扑快照：服务器节点 + 主机聚合 + 连接明细（M4-VIZ）。 */
+  getNetworkOverview(): Promise<NetworkOverviewOut> {
+    return this.request<NetworkOverviewOut>('/api/v1/network/overview', { method: 'GET' });
   }
 
   // ------------------------------------------------------------ 增量同步

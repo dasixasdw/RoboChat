@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
+from datetime import UTC, datetime
 from pathlib import Path
 
 import structlog
@@ -153,6 +154,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             except OSError as exc:
                 logger.error("tcp_server_start_failed", error=str(exc))
         app.state.event_bus = get_event_bus()
+        app.state.started_at = datetime.now(UTC)
 
         logger.info(
             "app_started",
