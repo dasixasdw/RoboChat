@@ -9,6 +9,8 @@ import type { ConversationSummary } from './types';
 export interface NewConversationDialogProps {
   onCreated: (conversation: ConversationSummary) => void;
   onClose: () => void;
+  /** 当前登录用户 ID：群聊创建时计入成员列表（作为 owner），并用于人数计算。 */
+  currentUserId: string;
   /** 测试注入：搜索用户 */
   searchUsers?: (query: string) => Promise<PublicUser[]>;
   /** 测试注入：创建会话 */
@@ -24,6 +26,7 @@ const SEARCH_DEBOUNCE_MS = 300;
 export function NewConversationDialog({
   onCreated,
   onClose,
+  currentUserId,
   searchUsers,
   createConversation,
 }: NewConversationDialogProps) {
@@ -121,6 +124,23 @@ export function NewConversationDialog({
     );
   }
 
+  function handleGroupResultClick(user: PublicUser) {
+    const alreadyPicked = groupMembers.some((item) => item.id === user.id);
+    toggleGroupMember(user);
+    // 新增成员后清空搜索框与结果，方便继续搜索下一位；移除成员不额外清空
+    if (!alreadyPicked) {
+      setQuery('');
+      setResults([]);
+      setSearchStatus('idle');
+      setSearchError(null);
+      searchSeqRef.current += 1; // 使未完成的搜索失效
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+    }
+  }
+
   async function handleCreateGroup() {
     const title = groupTitle.trim();
     if (creatingRef.current) return;
@@ -139,7 +159,7 @@ export function NewConversationDialog({
       const conversation = await doCreate({
         type: 'group',
         title,
-        member_ids: groupMembers.map((user) => user.id),
+        member_ids: groupMemberIds,
       });
       onCreated(toConversationSummary(conversation, title));
     } catch (cause) {
@@ -151,6 +171,10 @@ export function NewConversationDialog({
   }
 
   const isGroup = mode === 'group';
+  // 群聊成员列表：已选其他成员 + 当前登录用户（去重，避免重复添加自己）
+  const groupMemberIds = Array.from(
+    new Set([currentUserId, ...groupMembers.map((user) => user.id)]),
+  );
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6">
@@ -253,7 +277,7 @@ export function NewConversationDialog({
                         aria-pressed={isGroup ? picked : undefined}
                         onClick={() =>
                           isGroup
-                            ? toggleGroupMember(user)
+                            ? handleGroupResultClick(user)
                             : void handleCreate(user.id, user.display_name, 'search')
                         }
                         className={
@@ -298,7 +322,7 @@ export function NewConversationDialog({
                 onClick={() => void handleCreateGroup()}
                 disabled={creating}
               >
-                创建群聊{groupMembers.length > 0 ? `（${groupMembers.length} 人）` : ''}
+                创建群聊{groupMembers.length > 0 ? `（${groupMemberIds.length} 人）` : ''}
               </Button>
             </div>
           ) : (

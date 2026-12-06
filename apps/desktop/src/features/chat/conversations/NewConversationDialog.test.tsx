@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ConversationOut, PublicUser } from '@robochat/api-client';
@@ -58,7 +58,9 @@ function setup(
 ): { onCreated: ReturnType<typeof vi.fn>; onClose: ReturnType<typeof vi.fn> } {
   const onCreated = vi.fn();
   const onClose = vi.fn();
-  render(<NewConversationDialog onCreated={onCreated} onClose={onClose} {...props} />);
+  render(
+    <NewConversationDialog currentUserId="u0" onCreated={onCreated} onClose={onClose} {...props} />,
+  );
   return { onCreated, onClose };
 }
 
@@ -293,6 +295,7 @@ describe('NewConversationDialog：群聊模式（M3-GROUP-C2）', () => {
     ]);
     render(
       <NewConversationDialog
+        currentUserId="u0"
         onCreated={() => undefined}
         onClose={() => undefined}
         searchUsers={searchUsers}
@@ -307,6 +310,7 @@ describe('NewConversationDialog：群聊模式（M3-GROUP-C2）', () => {
   });
 
   it('选择成员后以 group 类型创建，并带上群名与成员 ID', async () => {
+    vi.useFakeTimers();
     const created = {
       id: 'c-group',
       type: 'group',
@@ -321,12 +325,13 @@ describe('NewConversationDialog：群聊模式（M3-GROUP-C2）', () => {
     };
     const createConversation = vi.fn().mockResolvedValue(created);
     const onCreated = vi.fn();
-    const searchUsers = vi.fn().mockResolvedValue([
-      { id: 'u1', display_name: '小明', username: 'ming' },
-      { id: 'u2', display_name: '小红', username: 'hong' },
-    ]);
+    const searchUsers = vi
+      .fn()
+      .mockResolvedValueOnce([{ id: 'u1', display_name: '小明', username: 'ming' }])
+      .mockResolvedValueOnce([{ id: 'u2', display_name: '小红', username: 'hong' }]);
     render(
       <NewConversationDialog
+        currentUserId="u0"
         onCreated={onCreated}
         onClose={() => undefined}
         searchUsers={searchUsers}
@@ -336,14 +341,20 @@ describe('NewConversationDialog：群聊模式（M3-GROUP-C2）', () => {
 
     fireEvent.click(screen.getByText('群聊'));
     fireEvent.change(screen.getByLabelText('群名称'), { target: { value: '课设小组' } });
-    fireEvent.change(screen.getByPlaceholderText('输入用户名搜索'), { target: { value: '小' } });
+    const input = screen.getByPlaceholderText('输入用户名搜索') as HTMLInputElement;
 
-    const first = await screen.findByText('小明');
-    fireEvent.click(first);
+    // 第一次搜索并选择小明
+    fireEvent.change(input, { target: { value: '小' } });
+    await advanceDebounce();
+    fireEvent.click(screen.getByText('小明'));
+
+    // 选择后搜索框被清空，再次搜索并选择小红
+    fireEvent.change(input, { target: { value: '小' } });
+    await advanceDebounce();
     fireEvent.click(screen.getByText('小红'));
 
     fireEvent.click(screen.getByText(/创建群聊/));
-    await waitFor(() => expect(createConversation).toHaveBeenCalled());
+    await flush();
 
     const payload = (
       createConversation.mock.calls[0] as unknown as [
@@ -352,8 +363,8 @@ describe('NewConversationDialog：群聊模式（M3-GROUP-C2）', () => {
     )[0];
     expect(payload.type).toBe('group');
     expect(payload.title).toBe('课设小组');
-    expect((payload.member_ids ?? []).slice().sort()).toEqual(['u1', 'u2']);
-    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    expect((payload.member_ids ?? []).slice().sort()).toEqual(['u0', 'u1', 'u2']);
+    expect(onCreated).toHaveBeenCalled();
   });
 
   it('创建失败时展示服务端错误', async () => {
@@ -363,6 +374,7 @@ describe('NewConversationDialog：群聊模式（M3-GROUP-C2）', () => {
     ]);
     render(
       <NewConversationDialog
+        currentUserId="u0"
         onCreated={() => undefined}
         onClose={() => undefined}
         searchUsers={searchUsers}
@@ -375,6 +387,138 @@ describe('NewConversationDialog：群聊模式（M3-GROUP-C2）', () => {
     fireEvent.click(await screen.findByText('小明'));
     fireEvent.click(screen.getByText(/创建群聊/));
     await screen.findByText('群成员上限 200 人');
+  });
+});
+
+describe('NewConversationDialog：群聊成员选择优化', () => {
+  it('选择成员后清空搜索框与搜索结果，保留已选标签', async () => {
+    vi.useFakeTimers();
+    const searchUsers = vi.fn().mockResolvedValue([
+      { id: 'u1', display_name: '小明', username: 'ming' },
+    ]);
+    render(
+      <NewConversationDialog
+        currentUserId="u0"
+        onCreated={() => undefined}
+        onClose={() => undefined}
+        searchUsers={searchUsers}
+        createConversation={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByText('群聊'));
+
+    const input = screen.getByPlaceholderText('输入用户名搜索') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: '小' } });
+    await advanceDebounce();
+    fireEvent.click(screen.getByText('小明'));
+
+    // 搜索框已清空
+    expect(input.value).toBe('');
+    // 搜索结果清除（结果条目里的用户名不再展示）
+    expect(screen.queryByText('@ming')).toBeNull();
+    // 已选成员标签保留
+    expect(screen.getByTitle('点击移除')).toBeTruthy();
+  });
+
+  it('连续搜索可添加多名成员，已选标签累积保留', async () => {
+    vi.useFakeTimers();
+    const searchUsers = vi
+      .fn()
+      .mockResolvedValueOnce([{ id: 'u1', display_name: '小明', username: 'ming' }])
+      .mockResolvedValueOnce([{ id: 'u2', display_name: '小红', username: 'hong' }]);
+    render(
+      <NewConversationDialog
+        currentUserId="u0"
+        onCreated={() => undefined}
+        onClose={() => undefined}
+        searchUsers={searchUsers}
+        createConversation={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByText('群聊'));
+    const input = screen.getByPlaceholderText('输入用户名搜索') as HTMLInputElement;
+
+    fireEvent.change(input, { target: { value: '小' } });
+    await advanceDebounce();
+    fireEvent.click(screen.getByText('小明'));
+    expect(input.value).toBe('');
+
+    fireEvent.change(input, { target: { value: '小' } });
+    await advanceDebounce();
+    fireEvent.click(screen.getByText('小红'));
+
+    expect(screen.getByText('小明 ✕')).toBeTruthy();
+    expect(screen.getByText('小红 ✕')).toBeTruthy();
+  });
+
+  it('创建按钮人数 = 已选成员 + 自己（1 人 → 2 人，2 人 → 3 人）', async () => {
+    vi.useFakeTimers();
+    const searchUsers = vi
+      .fn()
+      .mockResolvedValueOnce([{ id: 'u1', display_name: '小明' }])
+      .mockResolvedValueOnce([{ id: 'u2', display_name: '小红' }]);
+    render(
+      <NewConversationDialog
+        currentUserId="u0"
+        onCreated={() => undefined}
+        onClose={() => undefined}
+        searchUsers={searchUsers}
+        createConversation={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByText('群聊'));
+    const input = screen.getByPlaceholderText('输入用户名搜索') as HTMLInputElement;
+
+    fireEvent.change(input, { target: { value: '小' } });
+    await advanceDebounce();
+    fireEvent.click(screen.getByText('小明'));
+    expect(screen.getByText('创建群聊（2 人）')).toBeTruthy();
+
+    fireEvent.change(input, { target: { value: '小' } });
+    await advanceDebounce();
+    fireEvent.click(screen.getByText('小红'));
+    expect(screen.getByText('创建群聊（3 人）')).toBeTruthy();
+  });
+
+  it('当前用户已在成员列表时不会被重复添加', async () => {
+    vi.useFakeTimers();
+    // 防御场景：搜索结果包含自己（正常搜索会排除自己）
+    const searchUsers = vi
+      .fn()
+      .mockResolvedValueOnce([{ id: 'u0', display_name: '我自己', username: 'me' }])
+      .mockResolvedValueOnce([{ id: 'u1', display_name: '小明', username: 'ming' }]);
+    const createConversation = vi.fn().mockResolvedValue(conversation());
+    render(
+      <NewConversationDialog
+        currentUserId="u0"
+        onCreated={() => undefined}
+        onClose={() => undefined}
+        searchUsers={searchUsers}
+        createConversation={createConversation}
+      />,
+    );
+    fireEvent.click(screen.getByText('群聊'));
+    fireEvent.change(screen.getByLabelText('群名称'), { target: { value: '群' } });
+    const input = screen.getByPlaceholderText('输入用户名搜索') as HTMLInputElement;
+
+    // 先选中自己
+    fireEvent.change(input, { target: { value: '我' } });
+    await advanceDebounce();
+    fireEvent.click(screen.getByText('我自己'));
+    // 再选一位其他成员
+    fireEvent.change(input, { target: { value: '小' } });
+    await advanceDebounce();
+    fireEvent.click(screen.getByText('小明'));
+
+    fireEvent.click(screen.getByText(/创建群聊/));
+    await flush();
+
+    const payload = (
+      createConversation.mock.calls[0] as unknown as [{ member_ids?: string[] }]
+    )[0];
+    // 自己只出现一次
+    expect((payload.member_ids ?? []).filter((id) => id === 'u0')).toHaveLength(1);
+    expect((payload.member_ids ?? []).slice().sort()).toEqual(['u0', 'u1']);
   });
 });
 

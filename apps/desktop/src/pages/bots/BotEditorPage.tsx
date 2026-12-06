@@ -136,7 +136,7 @@ export function BotEditorPage({ getBot, createBot, updateBot }: BotEditorPagePro
 
   if (status === 'loading') {
     return (
-      <div className="flex h-full items-center justify-center bg-[radial-gradient(circle_at_top,_#1e293b_0%,_#070b14_55%)] px-6">
+      <div className="flex h-full items-center justify-center app-background px-6">
         <p className="text-xs text-slate-500">加载中…</p>
       </div>
     );
@@ -144,7 +144,7 @@ export function BotEditorPage({ getBot, createBot, updateBot }: BotEditorPagePro
 
   if (status === 'error') {
     return (
-      <div className="flex h-full items-center justify-center bg-[radial-gradient(circle_at_top,_#1e293b_0%,_#070b14_55%)] px-6">
+      <div className="flex h-full items-center justify-center app-background px-6">
         <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900/70 p-6 text-center shadow-2xl backdrop-blur">
           <p className="text-sm text-red-400">{loadError ?? '加载 Bot 失败'}</p>
           <Link to="/bots" className="mt-4 inline-block text-xs text-indigo-300 transition hover:text-indigo-200">
@@ -156,7 +156,7 @@ export function BotEditorPage({ getBot, createBot, updateBot }: BotEditorPagePro
   }
 
   return (
-    <div className="flex h-full items-center justify-center bg-[radial-gradient(circle_at_top,_#1e293b_0%,_#070b14_55%)] px-6 py-8">
+    <div className="flex h-full items-center justify-center app-background px-6 py-8">
       <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900/70 p-6 shadow-2xl backdrop-blur">
         <header className="mb-6 flex items-center justify-between">
           <h1 className="text-lg font-semibold text-slate-100">{heading}</h1>

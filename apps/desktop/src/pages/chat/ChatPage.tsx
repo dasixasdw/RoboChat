@@ -7,8 +7,9 @@ import { Button } from '@robochat/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
-import { apiClient, fetchMe, logout } from '../../features/auth/api';
+import { apiClient, fetchMe } from '../../features/auth/api';
 import { useAuthStore } from '../../features/auth/store';
+import { useProfileStore } from '../../features/profile/preferences';
 import { Composer } from '../../features/chat/composer/Composer';
 import { parseMentions, type ParsedMention } from '../../features/chat/composer/mentionParser';
 import { BotBindDialog } from '../../features/chat/bots/BotBindDialog';
@@ -117,19 +118,35 @@ function Sidebar({
   onRetryConversations: () => void;
   onNewConversation: () => void;
 }) {
+  const navigate = useNavigate();
+  const displayName = useProfileStore((state) => state.displayName);
+  const avatarDataUrl = useProfileStore((state) => state.avatarDataUrl);
+  const effectiveName = displayName ?? user.display_name;
+
   return (
-    <aside className="flex w-72 flex-col border-r border-slate-800 bg-slate-950/60">
-      <div className="border-b border-slate-800 p-4">
-        <div className="flex items-center gap-3">
-          <div className="grid size-10 place-items-center rounded-full bg-indigo-500/20 text-sm font-semibold text-indigo-300">
-            {user.display_name.slice(0, 1).toUpperCase()}
+    <aside className="app-background flex w-72 flex-col border-r border-slate-800">
+      <button
+        type="button"
+        onClick={() => navigate('/profile')}
+        className="flex h-[4.5rem] shrink-0 items-center gap-3 border-b border-slate-800 p-4 text-left transition hover:bg-slate-800/40"
+        aria-label="进入个人主页"
+      >
+        {avatarDataUrl !== null ? (
+          <img
+            src={avatarDataUrl}
+            alt="头像"
+            className="size-9 shrink-0 rounded-full object-cover"
+          />
+        ) : (
+          <div className="grid size-9 shrink-0 place-items-center rounded-full bg-indigo-500/20 text-sm font-semibold text-indigo-300">
+            {effectiveName.slice(0, 1).toUpperCase()}
           </div>
-          <div className="min-w-0">
-            <p className="truncate text-sm font-medium text-slate-100">{user.display_name}</p>
-            <p className="truncate text-xs text-slate-500">@{user.username}</p>
-          </div>
+        )}
+        <div className="min-w-0">
+          <p className="truncate text-sm font-medium text-slate-100">{effectiveName}</p>
+          <p className="truncate text-xs text-slate-500">@{user.username}</p>
         </div>
-      </div>
+      </button>
       <div className="flex min-h-0 flex-1 flex-col p-3">
         <div className="flex shrink-0 items-center justify-between px-2 pb-2">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">会话</p>
@@ -145,17 +162,6 @@ function Sidebar({
           onRetry={onRetryConversations}
         />
       </div>
-      <footer className="border-t border-slate-800 p-3">
-        <Button
-          variant="ghost"
-          className="w-full justify-start"
-          onClick={() => {
-            void logout();
-          }}
-        >
-          退出登录
-        </Button>
-      </footer>
     </aside>
   );
 }
@@ -1100,16 +1106,48 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
         onRetryConversations={handleRetryConversations}
         onNewConversation={() => setShowNewConversation(true)}
       />
-      <main className="flex flex-1 flex-col bg-[radial-gradient(circle_at_70%_20%,_#111c33_0%,_#070b14_60%)]">
-        <header className="flex items-center justify-between border-b border-slate-800 px-6 py-4">
-          <div>
-            <h1 className="text-sm font-semibold text-slate-100">聊天主界面</h1>
-            <p className="text-xs text-slate-500">
-              {getPlatform().kind} · v{platformVersion || '…'}
-            </p>
+      <main className="app-background flex flex-1 flex-col">
+        <header className="flex h-[4.5rem] shrink-0 items-center justify-between border-b border-slate-800 px-6 py-4">
+          <div className="min-w-0">
+            {activeConversation !== null ? (
+              <>
+                <h1 className="truncate text-sm font-semibold text-slate-100">
+                  {activeConversation.title}
+                </h1>
+                <p className="text-xs text-slate-500">
+                  {activeConversation.type === 'group' ? '群聊会话' : '单聊会话'}
+                  {activeConversation.unread > 0 ? ` · ${activeConversation.unread} 条未读` : ''}
+                </p>
+              </>
+            ) : (
+              <>
+                <h1 className="text-sm font-semibold text-slate-100">聊天主界面</h1>
+                <p className="text-xs text-slate-500">
+                  {getPlatform().kind} · v{platformVersion || '…'}
+                </p>
+              </>
+            )}
           </div>
           <div className="flex items-center gap-3">
             <ConnectionBadge status={connectionStatus ?? runtimeStatus} rttMs={runtimeRttMs} />
+            {activeConversation?.type === 'group' ? (
+              <>
+                <Button
+                  variant="ghost"
+                  className="px-3 py-1 text-xs"
+                  onClick={() => void openBotDialog()}
+                >
+                  Bot
+                </Button>
+                <Button
+                  variant="ghost"
+                  className="px-3 py-1 text-xs"
+                  onClick={() => void openMemberDialog()}
+                >
+                  成员
+                </Button>
+              </>
+            ) : null}
             <Button
               variant="ghost"
               className="px-3 py-1 text-xs"
@@ -1129,93 +1167,72 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
           </div>
         </header>
 
-        {activeConversation !== null ? (
-          <div className="flex items-center justify-between border-b border-slate-800 bg-slate-950/40 px-6 py-3">
-            <div className="min-w-0">
-              <p className="truncate text-sm font-medium text-slate-100">
-                当前会话：{activeConversation.title}
-              </p>
-              <p className="text-xs text-slate-500">
-                {activeConversation.type === 'group' ? '群聊会话' : '单聊会话'}
-                {activeConversation.unread > 0 ? ` · ${activeConversation.unread} 条未读` : ''}
-              </p>
-            </div>
-            {activeConversation.type === 'group' ? (
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="ghost"
-                  className="px-3 py-1 text-xs"
-                  onClick={() => void openBotDialog()}
-                >
-                  Bot
-                </Button>
-                <Button
-                  variant="ghost"
-                  className="px-3 py-1 text-xs"
-                  onClick={() => void openMemberDialog()}
-                >
-                  成员
-                </Button>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-
         {recallError !== null ? (
           <p role="alert" className="px-6 py-2 text-xs text-red-300">
             {recallError}
           </p>
         ) : null}
 
-        <MessageList
-          messages={currentMessages}
-          currentUserId={user.id}
-          onRetry={handleRetry}
-          onRecall={(message) => void handleRecall(message)}
-          peerReadSeq={selectedConversationId !== null ? (peerReadSeqs[selectedConversationId] ?? 0) : 0}
-          onDownloadFile={(message) => void handleDownloadFile(message)}
-          onLoadOlder={loadOlderMessages}
-          loadingOlder={historyStatus === 'loading'}
-          historyError={historyStatus === 'error'}
-          streamingDrafts={currentDrafts}
-          onCancelDraft={handleCancelDraft}
-          onRetryDraft={handleRetryDraft}
-        />
-
-        <div className="border-t border-slate-800 p-4">
-          {fileNotice !== null ? (
-            <div className="mb-2 flex items-center justify-between rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-200">
-              <span>{fileNotice}</span>
-              <button type="button" onClick={() => setFileNotice(null)} aria-label="关闭提示">
-                ✕
-              </button>
-            </div>
-          ) : null}
-          {conversationNotice !== null ? (
-            <div className="mb-2 flex items-center justify-between rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-              <span>{conversationNotice}</span>
-              <button
-                type="button"
-                onClick={() => setConversationNotice(null)}
-                aria-label="关闭提示"
-              >
-                ✕
-              </button>
-            </div>
-          ) : null}
-          <Composer
-            value={draft}
-            onChange={setDraft}
-            onSend={handleSend}
-            onFiles={handleSendFiles}
-            maxLength={2000}
-            disabled={activeConversation === null}
-            placeholder={activeConversation === null ? '选择一个会话开始聊天' : '输入消息…'}
+        {activeConversation !== null ? (
+          <MessageList
+            messages={currentMessages}
+            currentUserId={user.id}
+            onRetry={handleRetry}
+            onRecall={(message) => void handleRecall(message)}
+            peerReadSeq={selectedConversationId !== null ? (peerReadSeqs[selectedConversationId] ?? 0) : 0}
+            onDownloadFile={(message) => void handleDownloadFile(message)}
+            onLoadOlder={loadOlderMessages}
+            loadingOlder={historyStatus === 'loading'}
+            historyError={historyStatus === 'error'}
+            streamingDrafts={currentDrafts}
+            onCancelDraft={handleCancelDraft}
+            onRetryDraft={handleRetryDraft}
           />
-        </div>
+        ) : (
+          <div className="flex flex-1 items-center justify-center text-sm text-slate-500">
+            暂无会话，选择一个会话开始聊天
+          </div>
+        )}
+
+        {activeConversation !== null || fileNotice !== null || conversationNotice !== null ? (
+          <div className="border-t border-slate-800 p-4">
+            {fileNotice !== null ? (
+              <div className="mb-2 flex items-center justify-between rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-200">
+                <span>{fileNotice}</span>
+                <button type="button" onClick={() => setFileNotice(null)} aria-label="关闭提示">
+                  ✕
+                </button>
+              </div>
+            ) : null}
+            {conversationNotice !== null ? (
+              <div className="mb-2 flex items-center justify-between rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                <span>{conversationNotice}</span>
+                <button
+                  type="button"
+                  onClick={() => setConversationNotice(null)}
+                  aria-label="关闭提示"
+                >
+                  ✕
+                </button>
+              </div>
+            ) : null}
+            {activeConversation !== null ? (
+              <Composer
+                value={draft}
+                onChange={setDraft}
+                onSend={handleSend}
+                onFiles={handleSendFiles}
+                maxLength={2000}
+                disabled={activeConversation === null}
+                placeholder={activeConversation === null ? '选择一个会话开始聊天' : '输入消息…'}
+              />
+            ) : null}
+          </div>
+        ) : null}
       </main>
       {showNewConversation ? (
         <NewConversationDialog
+          currentUserId={user.id}
           onCreated={handleConversationCreated}
           onClose={() => setShowNewConversation(false)}
         />

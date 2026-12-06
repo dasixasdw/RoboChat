@@ -10,6 +10,8 @@ import { ChatPage } from '../pages/chat/ChatPage';
 import { AiPage } from '../pages/ai/AiPage';
 import { FilesPage } from '../pages/files/FilesPage';
 import { LoginPage } from '../pages/login/LoginPage';
+import { ProfilePage } from '../pages/profile/ProfilePage';
+import { ThemePage } from '../pages/profile/ThemePage';
 import { SettingsPage } from '../pages/settings/SettingsPage';
 
 function RootRedirect() {
@@ -63,6 +65,22 @@ export const router = createHashRouter([
     element: (
       <RequireAuth>
         <AiPage />
+      </RequireAuth>
+    ),
+  },
+  {
+    path: '/profile',
+    element: (
+      <RequireAuth>
+        <ProfilePage />
+      </RequireAuth>
+    ),
+  },
+  {
+    path: '/theme',
+    element: (
+      <RequireAuth>
+        <ThemePage />
       </RequireAuth>
     ),
   },
