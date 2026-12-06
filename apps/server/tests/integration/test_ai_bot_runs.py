@@ -48,8 +48,10 @@ from app.modules.ai.schemas import (
 )
 from app.modules.ai.tools import ToolContext, ToolRegistry
 from app.modules.ai.worker import AIRunWorker
+from app.modules.bots.models import Bot
 from app.modules.conversations.models import ConversationMember
 from app.modules.todos import TodoService
+from app.modules.users.models import User
 
 API = "/api/v1"
 BOT_TOKEN = "bot-test-token-0123456789"
@@ -131,14 +133,22 @@ async def _direct(client: AsyncClient, alice: dict[str, Any], bob: dict[str, Any
 
 
 async def _bind_bot(conversation_id: str, bot_id: uuid.UUID) -> None:
-    """把 Bot 写为该会话成员（模拟 M2-BOT 的会话绑定，M2-BOT 落地前由测试代劳）。"""
+    """把 Bot 写为该会话成员（同时确保 bots 表有对应主行以满足外键约束）。"""
     async with get_sessionmaker()() as session:
+        existing_bot = (
+            await session.execute(select(Bot).where(Bot.id == bot_id))
+        ).scalar_one_or_none()
+        if existing_bot is None:
+            owner_id = (await session.execute(select(User.id).limit(1))).scalar_one()
+            session.add(Bot(id=bot_id, owner_id=owner_id, name="客服小助手"))
+            await session.flush()
         statement = select(ConversationMember).where(
             ConversationMember.conversation_id == uuid.UUID(conversation_id),
             ConversationMember.principal_type == "bot",
             ConversationMember.principal_id == bot_id,
         )
         if (await session.execute(statement)).scalar_one_or_none() is not None:
+            await session.commit()
             return
         session.add(
             ConversationMember(

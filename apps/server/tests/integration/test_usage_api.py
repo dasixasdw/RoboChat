@@ -83,8 +83,15 @@ async def test_summary_starts_at_zero(app: Any, client: AsyncClient) -> None:
 @pytest.mark.integration
 async def test_record_updates_summary_and_records(app: Any, client: AsyncClient) -> None:
     alice = await _register(client, "alice")
+    bob = await _register(client, "bob")
     bot_id = uuid.uuid4()
-    conversation_id = uuid.uuid4()
+    conv = await client.post(
+        f"{API}/conversations",
+        json={"type": "direct", "member_ids": [bob["user"]["id"]]},
+        headers=alice["headers"],
+    )
+    assert conv.status_code == 201, conv.text
+    conversation_id = uuid.UUID(conv.json()["id"])
 
     await _record(app, alice["user"]["id"], prompt_tokens=120, completion_tokens=30)
     await _record(

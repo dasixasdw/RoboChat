@@ -10,6 +10,7 @@ import pytest
 from app.core.db import get_sessionmaker
 from app.core.errors import AppError, ErrorCode
 from app.modules.usage.service import UsageService
+from app.modules.users.models import User
 
 
 @pytest.mark.integration
@@ -18,20 +19,17 @@ async def test_quota_boundary_is_enforced(app: Any) -> None:
     user_id = uuid.uuid4()
 
     async with get_sessionmaker()() as session:
+        user = User(id=user_id, username=f"quota_{user_id.hex[:8]}", display_name="quota")
+        session.add(user)
+        await session.flush()
+
         service = UsageService(session, app.state.settings)
         # 60 ≤ 100：通过
-        await service.record(user=_FakeUser(user_id), prompt_tokens=40, completion_tokens=20)
+        await service.record(user=user, prompt_tokens=40, completion_tokens=20)
         await session.commit()
 
         # 60 + 60 > 100：拒绝（同一事务内已用已可见）
         with pytest.raises(AppError) as raised:
-            await service.record(user=_FakeUser(user_id), prompt_tokens=40, completion_tokens=20)
+            await service.record(user=user, prompt_tokens=40, completion_tokens=20)
         assert raised.value.code == ErrorCode.QUOTA_EXCEEDED
         await session.rollback()
-
-
-class _FakeUser:
-    """只实现 UsageService 需要的 `id` 属性。"""
-
-    def __init__(self, user_id: uuid.UUID) -> None:
-        self.id = user_id
