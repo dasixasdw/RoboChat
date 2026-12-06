@@ -197,7 +197,7 @@ class FileService:
             # 物理对象始终以 octet-stream 保存：服务端不解释密文内容
             await self._storage.save(storage_key, data, content_type=_FALLBACK_CONTENT_TYPE)
 
-        share_token, share_token_hash = _new_share_token()
+        _share_token, share_token_hash = _new_share_token()
         expires_at: datetime | None = None
         if self._settings.files_retention_days > 0:
             expires_at = datetime.now(UTC) + timedelta(days=self._settings.files_retention_days)
