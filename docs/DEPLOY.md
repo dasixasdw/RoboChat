@@ -232,66 +232,23 @@ curl -fsS https://<你的域名>/healthz
 > 不要先 `up -d` 再迁移：新代码如果依赖新列，可能启动失败。
 > 只有迁移是向后兼容的（加可空列、加表）时才适合这种顺序；破坏性变更请安排维护窗口。
 
-### 8.2 流水线自动部署（Release 触发）
+### 8.2 服务端源码部署（已取消流水线镜像）
 
-工作流：[`.github/workflows/deploy-server.yml`](../.github/workflows/deploy-server.yml)
+Release 不再构建/推送 Docker 镜像，也不再通过 SSH 自动部署。服务端发布物改为
+`robochat-server-src.tar.gz`（`apps/server` + `deploy` + `docs` + `scripts`），
+在服务器上从源码构建：
 
-触发条件：
-
-- **GitHub Release 正式发布**（`release: published`，draft 不会触发）；
-- 或手动 `workflow_dispatch`，输入要部署的 tag。
-
-流程：
-
-```text
-Release published
-→ GitHub Actions checkout tag
-→ 构建并推送 ghcr.io/<owner>/robochat-server:<tag>
-→ production Environment 等待审批
-→ SSH 到 DEPLOY_PATH
-→ git fetch/checkout tag
-→ scripts/deploy-server.sh：
-   备份 PostgreSQL
-   → docker compose pull server
-   → docker compose run ... alembic upgrade head
-   → up -d --no-deps --force-recreate server
-   → 轮询 /healthz
-   → 失败时尝试回滚上一版镜像
+```bash
+tar xzf robochat-server-src.tar.gz
+cd robochat-server
+docker compose -f deploy/compose.prod.yml --env-file deploy/.env.prod build server
+docker compose -f deploy/compose.prod.yml --env-file deploy/.env.prod \
+  run --rm --no-deps --entrypoint alembic server upgrade head
+docker compose -f deploy/compose.prod.yml --env-file deploy/.env.prod up -d
 ```
 
-服务器前置条件：
+`.env.prod` 与 `deploy/tls/` 不包含在源码包内，需沿用服务器上的现有文件。
 
-- `DEPLOY_PATH` 是 RoboChat 的 git checkout（默认 `/srv/robochat`）；
-  流水线会执行 `git checkout -f <tag>`，服务器上**已跟踪文件的本地修改会被覆盖**；
-  `.env.prod` 是未跟踪文件，不受影响；
-- 已有 `deploy/.env.prod`（不要提交），且 SSH 用户可执行 `docker compose`；
-- 已安装 Docker Compose v2、`curl`、`gzip`；
-- `/srv/backup` 可写（或设置 `BACKUP_DIR`）；
-- 数据库为 PostgreSQL。**SQLite/便携版不要用这条流水线**，当前 `files_chat` 迁移在 SQLite 会失败。
-
-GitHub Secrets：
-
-| 名称 | 必填 | 说明 |
-| --- | --- | --- |
-| `DEPLOY_HOST` | 是 | 服务器地址 |
-| `DEPLOY_USER` | 是 | SSH 用户（需 docker 权限） |
-| `DEPLOY_SSH_KEY` | 是 | 专用部署私钥（建议只允许该服务器） |
-| `DEPLOY_PORT` | 否 | 默认 22 |
-| `GHCR_READ_TOKEN` | 私有包必填 | 服务器拉取 GHCR 镜像的 PAT，权限 `read:packages` |
-| `DEPLOY_PATH`（Variable） | 否 | 默认 `/srv/robochat` |
-| `GHCR_USER`（Variable） | 否 | 默认触发者 `github.actor` |
-| `HEALTHCHECK_URL`（Variable） | 否 | 默认 `http://127.0.0.1:8000/healthz` |
-
-还需要在仓库 **Settings → Environments → production** 配置 Required reviewers。
-如果不配置审批，Release 发布会直接部署到生产。
-
-注意事项：
-
-- Release 必须由人工在 GitHub UI 点击 **Publish release**；用 `GITHUB_TOKEN` 通过 API 自动发布 Release 时，`release` 事件可能不会触发新的 workflow，此时改用 `workflow_dispatch`。
-- 当前服务端是单实例（WS 连接、事件总线、AI worker 均在进程内），流水线部署仍有数秒不可用，客户端会自动重连；不要同时跑旧/新两个实例。
-- 自动回滚只回滚**镜像**；迁移不会自动 downgrade。迁移失败或回滚后代码不兼容时，用 §7 的数据库备份恢复。
-- `docker login ghcr.io` 会把凭据写入部署用户的 Docker 配置；建议使用只读、可随时撤销的 PAT。
-- 不要在流水线里用 Watchtower 自动 `pull + restart`；会绕过备份、迁移和审批。
 
 ### 8.3 回滚
 

@@ -14,8 +14,7 @@
 | 免安装可执行文件 | `apps/desktop/src-tauri/target/release/robochat-desktop.exe` | 直接运行（仍需 WebView2） |
 | 前端静态资源 | `apps/desktop/dist/` | 调试/排查用 |
 | 服务端（源码运行） | `apps/server/` | `uv run uvicorn ...` |
-| 服务端（Docker 镜像） | `docker build -f deploy/Dockerfile.server -t robochat-server .` | 部署到服务器 |
-| 服务端（离线镜像包） | `docker save robochat-server \| gzip > robochat-server.tar.gz` | 内网传输 |
+| 服务端（源码/Docker 构建） | `docker build -f deploy/Dockerfile.server -t robochat-server .` | 在服务器上从源码构建 |
 
 > ⚠️ 桌面端是「客户端」，需要能连上服务端才能登录聊天。本地体验时服务端跑在同一台机器即可
 > （默认地址 `http://127.0.0.1:8000`）；给他人使用需把服务端部署到可访问的地址，并在构建时注入地址（见 §4）。
@@ -239,7 +238,7 @@ git push origin v1.0.0
 3. `.github/workflows/release.yml` 自动执行：
 
    - **Desktop（Windows）**：构建 MSI + NSIS 安装包，生成 `checksums.txt`；便携 exe 不再由 CI 发布，可本地 `pnpm build:desktop` 生成。
-   - **Server（Docker）**：构建服务端镜像并导出离线包 `robochat-server-image.tar.gz`（附 sha256）；
+   - **Server（源代码）**：打包服务端源码 + 部署文件为 `robochat-server-src.tar.gz`（附 sha256）。
    - **Publish**：汇总产物，自动创建 **draft Release**（含 Release Notes），人工检查后点击 **Publish release** 即可对外发布。
 
 4. 在 **Releases** 页面查看 `RoboChat v1.0.0`；draft 状态下仅维护者可见，确认无误后再发布。
@@ -262,10 +261,10 @@ git push origin v1.0.0
 | `RoboChat_x.y.z_x64_en-US.msi` | desktop-windows | MSI 安装包（机器级安装，需 UAC） |
 | `checksums.txt` | desktop-windows | 上述安装包的 SHA256 |
 | （无便携 exe） | — | CI/Release 不再自动产出便携 exe；需要时本地 `pnpm build:desktop` 构建 |
-| `robochat-server-image.tar.gz` + `.sha256` | server-image | `docker load` 后即可运行的服务端镜像 |
+| `robochat-server-src.tar.gz` + `.sha256` | server-source | 服务端源码包，在服务器上按 DEPLOY 文档构建 |
 | `robochat-server.exe` + `.sha256` | server-portable | Windows 便携服务端（内置 SQLite 零依赖模式） |
 
-工作流同时保留 Actions **Artifacts**（`robochat-desktop-windows` / `robochat-server-image` / `robochat-server-portable`），
+工作流同时保留 Actions **Artifacts**（`robochat-desktop-windows` / `robochat-server-src` / `robochat-server-portable`），
 便于不发布 Release 时临时下载。
 
 ### 2.4 客户端连接远程服务端（构建期配置）
