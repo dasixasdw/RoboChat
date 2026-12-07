@@ -454,7 +454,20 @@ class ProviderRegistry:
         normalized = name.strip().lower()
         if normalized == "ollama":
             return OllamaProvider(self._settings)
-        if normalized in {"openai-compatible", "openai", "custom"}:
+        if normalized == "deepseek":
+            # 若服务端仍为默认 OpenAI 地址，则自动指向 DeepSeek 官方 OpenAI-compatible 入口
+            base_url = (
+                "https://api.deepseek.com/v1"
+                if self._settings.ai_api_base_url == "https://api.openai.com/v1"
+                else self._settings.ai_api_base_url
+            )
+            return AIProvider(
+                self._settings,
+                name="deepseek",
+                base_url=base_url,
+                default_model="deepseek-chat",
+            )
+        if normalized in {"openai-compatible", "openai", "custom", "qwen"}:
             return AIProvider(self._settings)
         raise AppError(
             ErrorCode.VALIDATION_ERROR,

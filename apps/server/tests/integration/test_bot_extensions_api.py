@@ -170,3 +170,36 @@ for line in sys.stdin:
                 json={"params": {"extensions": {"local_mcp_servers": [{"id": ""}]}}},
             )
             assert bad_resp.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_create_bot_without_master_key_returns_503_with_cors(tmp_path: Path) -> None:
+    db_path = tmp_path / "no_master_key.db"
+    settings = Settings(
+        environment="test",
+        database_url=f"sqlite+aiosqlite:///{db_path.as_posix()}",
+        auto_create_tables=True,
+        redis_url=None,
+        files_storage_root=str(tmp_path / "storage"),
+        bot_master_key=None,
+        ai_worker_enabled=False,
+        tcp_enabled=False,
+        rate_limit_enabled=False,
+        root_seed_enabled=False,
+    )
+    app = create_app(settings)
+
+    async with app.router.lifespan_context(app):
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            headers = await _register_and_headers(client, "nomaster")
+            headers["Origin"] = "http://tauri.localhost"
+
+            resp = await client.post(
+                "/api/v1/bots",
+                headers=headers,
+                json={"name": "测试Bot", "enabled": True},
+            )
+            assert resp.status_code == 503, resp.text
+            assert resp.headers.get("access-control-allow-origin") == "http://tauri.localhost"
+            assert "BOT_MASTER_KEY" in resp.json()["message"]

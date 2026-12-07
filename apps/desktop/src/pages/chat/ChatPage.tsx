@@ -13,6 +13,7 @@ import { useAuthStore } from '../../features/auth/store';
 import { useProfileStore } from '../../features/profile/preferences';
 import { Composer } from '../../features/chat/composer/Composer';
 import { parseMentions, type ParsedMention } from '../../features/chat/composer/mentionParser';
+import type { MentionCandidate } from '../../features/chat/composer/mentionTrigger';
 import { BotBindDialog } from '../../features/chat/bots/BotBindDialog';
 import {
   resolveBotMentions,
@@ -516,6 +517,8 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
   const resolvingTitlesRef = useRef<Set<string>>(new Set());
   const botIdentityRef = useRef<Map<string, BotIdentity>>(new Map());
   const sessionBotsRef = useRef<SessionBot[]>([]);
+  const [mentionCandidates, setMentionCandidates] = useState<MentionCandidate[]>([]);
+  const [membersVersion, setMembersVersion] = useState(0);
   const selectedConversationIdRef = useRef<string | null>(null);
   const historyLoadingRef = useRef(false);
   const historyEndRef = useRef(false);
@@ -727,32 +730,81 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
     }
   }, [conversations, user?.id]);
 
-  // 解析当前会话的 Bot 成员身份，供流式草稿气泡显示 Bot 名称/头像（M2-UI）。
+  const activeConversationType =
+    conversations.find((item) => item.id === selectedConversationId)?.type ?? null;
+
+  // 解析当前会话的 Bot 成员身份与群聊可 @ 候选列表（M2-UI + 群聊 @ 弹窗）。
   // `message.delta` 只带 bot_id，名称/头像取会话成员 meta 的绑定快照；拉取失败时保持旧映射。
   useEffect(() => {
     const conversationId = selectedConversationId;
     const userId = user?.id;
     const gen = sessionGenerationRef.current;
-    // 会话/账号切换：先清空，避免发送时误用上一会话的 Bot 绑定信息。
+    // 会话/账号切换：先清空，避免发送时误用上一会话的 Bot 绑定信息或 @ 列表。
     sessionBotsRef.current = [];
+    setMentionCandidates([]);
     if (conversationId == null || userId == null) return;
+    let cancelled = false;
     void apiClient
       .listMembers(conversationId)
-      .then((members) => {
-        if (gen !== sessionGenerationRef.current) return; // 会话代次已变化
-        if (useAuthStore.getState().user?.id !== userId) return; // 账号已切换
+      .then(async (members) => {
+        if (cancelled || gen !== sessionGenerationRef.current) return;
+        if (useAuthStore.getState().user?.id !== userId) return;
         const map = new Map<string, BotIdentity>();
+        const botCandidates: MentionCandidate[] = [];
         for (const identity of botIdentitiesFromMembers(members)) {
           map.set(identity.bot_id, identity);
+          botCandidates.push({
+            id: identity.bot_id,
+            type: 'bot',
+            name: identity.display_name || 'Bot',
+            avatarUrl: identity.avatar_url,
+          });
         }
         botIdentityRef.current = map;
         sessionBotsRef.current = sessionBotsFromMembers(members);
+
+        // 群聊展示 Bot + 其他群成员；单聊若绑定了 Bot 也可直接 @Bot
+        if (activeConversationType !== 'group') {
+          setMentionCandidates(botCandidates);
+          return;
+        }
+        const otherUserIds = members
+          .filter(
+            (m) =>
+              m.principal_type === 'user' &&
+              m.left_at == null &&
+              m.principal_id !== userId,
+          )
+          .map((m) => m.principal_id);
+        if (otherUserIds.length === 0) {
+          setMentionCandidates(botCandidates);
+          return;
+        }
+        try {
+          const profiles = await apiClient.getUsersBatch(otherUserIds);
+          if (cancelled || gen !== sessionGenerationRef.current) return;
+          const userCandidates: MentionCandidate[] = profiles.map((p) => ({
+            id: p.id,
+            type: 'user',
+            name: (p.display_name || p.username).trim() || p.username,
+            subtitle: `@${p.username}`,
+            avatarUrl: p.avatar_url ?? null,
+          }));
+          setMentionCandidates([...botCandidates, ...userCandidates]);
+        } catch {
+          if (!cancelled && gen === sessionGenerationRef.current) {
+            setMentionCandidates(botCandidates);
+          }
+        }
       })
       .catch(() => {
         // 拉取失败：保留旧映射；草稿身份可能缺失，展示层回退为通用「Bot」标识。
         // sessionBotsRef 已清空，未识别到 Bot 时按「无 Bot」处理，不臆造触发意图。
       });
-  }, [selectedConversationId, user?.id]);
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedConversationId, user?.id, activeConversationType, membersVersion]);
 
   // 会话切换时重置历史分页状态
   useEffect(() => {
@@ -1967,6 +2019,7 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
                   onChange={setDraft}
                   onSend={handleSend}
                   onFiles={handleSendFiles}
+                  mentionCandidates={mentionCandidates}
                   maxLength={2000}
                   disabled={activeConversation === null}
                   placeholder={activeConversation === null ? '选择一个会话开始聊天' : '输入消息…'}
@@ -1993,7 +2046,10 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
           announcement={memberDialog.announcement}
           avatarUrl={memberDialog.avatar_url}
           onClose={() => setMemberDialog(null)}
-          onChanged={() => startSync()}
+          onChanged={() => {
+            setMembersVersion((v) => v + 1);
+            startSync();
+          }}
           onLeft={() => handleConversationLeft(memberDialog.id, 'left')}
         />
       ) : null}
@@ -2003,7 +2059,10 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
           myRole={botDialog.my_role}
           title={botDialog.title}
           onClose={() => setBotDialog(null)}
-          onChanged={() => startSync()}
+          onChanged={() => {
+            setMembersVersion((v) => v + 1);
+            startSync();
+          }}
         />
       ) : null}
     </div>

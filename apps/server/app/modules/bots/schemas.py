@@ -9,17 +9,40 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 #: 工具名（与 `AIToolFunction.name` 的长度约束保持一致）
 ToolName = Annotated[str, Field(min_length=1, max_length=64)]
+#: 头像地址最大长度（兼容 https URL 与客户端压缩后的 128×128 data:image/* base64）
+_MAX_AVATAR_URL_LEN = 131_072
+_ALLOWED_DATA_IMAGE_PREFIXES = (
+    "data:image/png;base64,",
+    "data:image/jpeg;base64,",
+    "data:image/jpg;base64,",
+    "data:image/webp;base64,",
+    "data:image/gif;base64,",
+    "data:image/svg+xml;",
+)
+
+
+def _validate_avatar_url(value: str | None) -> str | None:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    lower = cleaned.lower()
+    if lower.startswith(("https://", "http://")) or lower.startswith(_ALLOWED_DATA_IMAGE_PREFIXES):
+        return cleaned
+    msg = "头像仅支持 https:// 图片链接或本地选择的图片（PNG/JPEG/WebP/GIF）"
+    raise ValueError(msg)
 
 
 class BotCreateRequest(BaseModel):
     """创建 Bot（当前用户为 owner，创建时服务端生成 ML-KEM 密钥）。"""
 
     name: str = Field(min_length=1, max_length=64, description="展示名")
-    avatar_url: str | None = Field(default=None, max_length=2048)
+    avatar_url: str | None = Field(default=None, max_length=_MAX_AVATAR_URL_LEN)
     description: str | None = Field(default=None, max_length=256)
     provider: str | None = Field(
         default=None, max_length=32, description="AI provider（M2-AI 使用）"
@@ -33,12 +56,17 @@ class BotCreateRequest(BaseModel):
     #: Bot 自身 provider API Key（服务端加密存储，永不返回）
     api_key: SecretStr | None = Field(default=None, max_length=512)
 
+    @field_validator("avatar_url")
+    @classmethod
+    def _check_avatar_url(cls, value: str | None) -> str | None:
+        return _validate_avatar_url(value)
+
 
 class BotUpdateRequest(BaseModel):
     """更新 Bot 配置（全部可选；api_key/tools 单独处理，不落明文）。"""
 
     name: str | None = Field(default=None, min_length=1, max_length=64)
-    avatar_url: str | None = Field(default=None, max_length=2048)
+    avatar_url: str | None = Field(default=None, max_length=_MAX_AVATAR_URL_LEN)
     description: str | None = Field(default=None, max_length=256)
     provider: str | None = Field(default=None, max_length=32)
     model: str | None = Field(default=None, max_length=128)
@@ -49,6 +77,11 @@ class BotUpdateRequest(BaseModel):
     tools: list[ToolName] | None = Field(default=None, max_length=64)
     #: Bot 自身 provider API Key（服务端加密存储，永不返回；空串清空）
     api_key: SecretStr | None = Field(default=None, max_length=512)
+
+    @field_validator("avatar_url")
+    @classmethod
+    def _check_avatar_url(cls, value: str | None) -> str | None:
+        return _validate_avatar_url(value)
 
 
 class BotOut(BaseModel):

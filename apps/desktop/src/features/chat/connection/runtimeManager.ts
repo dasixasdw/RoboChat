@@ -38,6 +38,8 @@ export interface RuntimeDeps {
   outboxSender: OutboxSenderLike;
   /** outbox 中某条消息进入 failed（永久失败）时回调，用于更新 UI。 */
   onOutboxFailed?: (item: OutboxItem) => void;
+  /** 可选：自定义 token 获取器（支持过期前自动续期）；默认读取 store 中的 access_token。 */
+  getToken?: () => string | null | Promise<string | null>;
 }
 
 // 模块级单例：一次只存在一个账号的 runtime。
@@ -50,6 +52,8 @@ let generation = 0;
 let socketStatus = 'idle';
 let networkOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
 let listenersRegistered = false;
+let lastResumeTriggerAt = 0;
+const RESUME_COOLDOWN_MS = 1500;
 
 /** 未被 client-core 消费的服务端事件订阅者（如 conversation.member.* / conversation.updated）。 */
 export type ServerEventListener = (event: AnyWSEvent) => void;
@@ -79,19 +83,56 @@ function recomputeStatus(): RuntimeConnectionStatus {
   return mapSocketStatus(socketStatus);
 }
 
+/**
+ * 窗口重新聚焦 / 网络恢复时调用：若长连接已离线或处于退避重连中，立即发起重连；
+ * 若已在线则触发一次增量同步与 outbox 冲刷。
+ */
+export function reconnectRuntimeIfNeeded(options: { force?: boolean } = {}): void {
+  if (ownerId === null || socket === null) return;
+  const now = Date.now();
+  if (!options.force && now - lastResumeTriggerAt < RESUME_COOLDOWN_MS) return;
+  lastResumeTriggerAt = now;
+
+  if (typeof navigator !== 'undefined') {
+    networkOnline = navigator.onLine;
+  }
+  if (!networkOnline) {
+    useRuntimeStore.setState({ status: 'offline', rttMs: null });
+    return;
+  }
+
+  if (socketStatus === 'offline' || socketStatus === 'idle' || socketStatus === 'reconnecting') {
+    useRuntimeStore.setState({ status: 'reconnecting' });
+    void socket.connect();
+    return;
+  }
+  if (socketStatus === 'connected' && runtime !== null) {
+    void runtime.resume();
+  }
+}
+
 function ensureNetworkListeners(): void {
   if (listenersRegistered || typeof window === 'undefined') return;
   listenersRegistered = true;
   window.addEventListener('online', () => {
     networkOnline = true;
     useRuntimeStore.setState({ status: recomputeStatus() });
-    // 恢复网络：主动 sync + flush（即使 WS 未断开，DevTools Offline 不会断 WS）
-    if (runtime !== null) void runtime.resume();
+    reconnectRuntimeIfNeeded({ force: true });
   });
   window.addEventListener('offline', () => {
     networkOnline = false;
     useRuntimeStore.setState({ status: recomputeStatus() });
   });
+  window.addEventListener('focus', () => {
+    reconnectRuntimeIfNeeded();
+  });
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        reconnectRuntimeIfNeeded();
+      }
+    });
+  }
 }
 
 /** 从 HTTP(S) base URL 推导 WS(S) URL。 */
@@ -159,7 +200,7 @@ export async function startRuntime(userId: string, deps: RuntimeDeps): Promise<v
   socket = new ChatSocket({
     url: useTcp ? TCP_URL : WS_URL,
     webSocketFactory: useTcp ? createTcpSocketFactory(TCP_TLS) : undefined,
-    getToken: () => getAccessToken(),
+    getToken: deps.getToken ?? (() => getAccessToken()),
     onEvent: (event) => {
       if (gen !== generation) return; // 代次保护：旧 runtime 事件丢弃
       void runtime?.handleEvent(event).then((result) => {

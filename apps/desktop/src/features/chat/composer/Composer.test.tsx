@@ -218,3 +218,76 @@ describe('Composer：拖动调整高度', () => {
   });
 });
 
+
+describe('Composer：群聊 @ 成员弹窗', () => {
+  const candidates = [
+    { id: 'u1', type: 'user' as const, name: 'Alice', subtitle: '@alice' },
+    { id: 'b1', type: 'bot' as const, name: 'DeepSeek', avatarUrl: null },
+  ];
+
+  function renderControlled(initial = '') {
+    const onSend = vi.fn();
+    let current = initial;
+    const onChange = vi.fn((next: string) => {
+      current = next;
+      rerender(
+        <Composer
+          value={current}
+          onChange={onChange}
+          onSend={onSend}
+          mentionCandidates={candidates}
+        />,
+      );
+    });
+    const { rerender } = render(
+      <Composer
+        value={current}
+        onChange={onChange}
+        onSend={onSend}
+        mentionCandidates={candidates}
+      />,
+    );
+    return { onChange, onSend, getValue: () => current };
+  }
+
+  it('输入 @ 显示候选列表（Bot 排在最前），支持键盘上下切换与 Enter 插入且不发送', () => {
+    const { onSend, getValue } = renderControlled();
+    const textarea = screen.getByRole('textbox') as HTMLTextAreaElement;
+
+    fireEvent.change(textarea, { target: { value: '@', selectionStart: 1 } });
+    const menu = screen.getByTestId('composer-mention-menu');
+    expect(menu).toBeTruthy();
+    const options = screen.getAllByRole('option');
+    expect(options[0]?.textContent).toContain('DeepSeek');
+    expect(options[1]?.textContent).toContain('Alice');
+
+    // 下移选中 Alice，Enter 插入而不触发 onSend
+    fireEvent.keyDown(textarea, { key: 'ArrowDown' });
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+
+    expect(onSend).not.toHaveBeenCalled();
+    expect(getValue()).toBe('@Alice ');
+    expect(screen.queryByTestId('composer-mention-menu')).toBeNull();
+  });
+
+  it('按关键字过滤、点击插入并支持 Esc 关闭；邮箱中的 @ 不触发弹窗', () => {
+    const { getValue } = renderControlled();
+    const textarea = screen.getByRole('textbox') as HTMLTextAreaElement;
+
+    // 邮箱不触发
+    fireEvent.change(textarea, { target: { value: 'foo@bar', selectionStart: 7 } });
+    expect(screen.queryByTestId('composer-mention-menu')).toBeNull();
+
+    // 按关键字过滤 DeepSeek 并点击插入
+    fireEvent.change(textarea, { target: { value: '你好 @deep', selectionStart: 8 } });
+    expect(screen.getAllByRole('option')).toHaveLength(1);
+    fireEvent.mouseDown(screen.getByTestId('mention-option-b1'));
+    expect(getValue()).toBe('你好 @DeepSeek ');
+
+    // Esc 关闭弹窗
+    fireEvent.change(textarea, { target: { value: '@', selectionStart: 1 } });
+    expect(screen.getByTestId('composer-mention-menu')).toBeTruthy();
+    fireEvent.keyDown(textarea, { key: 'Escape' });
+    expect(screen.queryByTestId('composer-mention-menu')).toBeNull();
+  });
+});

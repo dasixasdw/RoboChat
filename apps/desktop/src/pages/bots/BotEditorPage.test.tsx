@@ -207,4 +207,25 @@ describe('BotEditorPage：创建 / 编辑与本地扩展装载', () => {
     expect(submitted.params.extensions.server_mcp_servers).toEqual(['docs']);
     expect(submitted.params.extensions.local_skills[0].name).toBe('Local Skill');
   });
+
+  it('支持选择本地 PNG 图片作为 Bot 头像并预览提交', async () => {
+    const { createBot } = setup();
+    const tinyPng = new Uint8Array([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+      0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f,
+      0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0a, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00,
+      0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49,
+      0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ]);
+    const file = new File([tinyPng], 'bot-avatar.png', { type: 'image/png' });
+    fireEvent.change(screen.getByTestId('bot-avatar-file-input'), { target: { files: [file] } });
+
+    await waitFor(() => expect(screen.getByTestId('bot-avatar-preview')).toBeTruthy());
+    fireEvent.change(screen.getByLabelText('名称'), { target: { value: '带头像 Bot' } });
+    fireEvent.click(screen.getByText('保存'));
+
+    await waitFor(() => expect(createBot).toHaveBeenCalled());
+    const submitted = createBot.mock.calls[0]?.[0];
+    expect(submitted.avatar_url).toMatch(/^data:image\/.+;base64,/);
+  });
 });

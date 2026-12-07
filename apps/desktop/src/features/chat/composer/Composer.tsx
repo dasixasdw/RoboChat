@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ChangeEvent,
@@ -13,6 +14,12 @@ import { Button } from '@robochat/ui';
 
 import { extractFilesFromDataTransfer, hasFileTransfer } from '../../files/transferInput';
 import { parseMentions, type ParsedMention } from './mentionParser';
+import {
+  applyMentionSelection,
+  filterMentionCandidates,
+  findActiveMentionQuery,
+  type MentionCandidate,
+} from './mentionTrigger';
 import { COMPOSER_MIN_HEIGHT, resizeHeightFromDrag } from './resize';
 
 export interface ComposerProps {
@@ -24,6 +31,8 @@ export interface ComposerProps {
   onSend: (content: string, mentions: ParsedMention[]) => void;
   /** 选中或拖入文件（M3-FILES-CHAT：多选、多文件） */
   onFiles?: (files: File[]) => void;
+  /** 群聊/会话内可 @ 的候选列表（Bot 与成员）；输入 `@` 时弹出选择菜单 */
+  mentionCandidates?: MentionCandidate[];
   disabled?: boolean;
   /** 字数上限；不传则不限制、不显示计数 */
   maxLength?: number;
@@ -43,6 +52,7 @@ export function Composer({
   onChange,
   onSend,
   onFiles,
+  mentionCandidates = [],
   disabled = false,
   maxLength,
   placeholder,
@@ -51,11 +61,31 @@ export function Composer({
   const [dragging, setDragging] = useState(false);
   const [height, setHeight] = useState(COMPOSER_MIN_HEIGHT);
   const [resizing, setResizing] = useState(false);
+  const [caret, setCaret] = useState(0);
+  const [dismissedAt, setDismissedAt] = useState<number | null>(null);
+  const [activeMentionIndex, setActiveMentionIndex] = useState(0);
   const dragStartRef = useRef({ startY: 0, startHeight: COMPOSER_MIN_HEIGHT });
   const dragDepthRef = useRef(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const canSend = !disabled && value.trim().length > 0;
+
+  const activeMentionQuery = useMemo(() => {
+    if (disabled || mentionCandidates.length === 0) return null;
+    const found = findActiveMentionQuery(value, caret);
+    if (found !== null && dismissedAt === found.start) return null;
+    return found;
+  }, [disabled, mentionCandidates.length, value, caret, dismissedAt]);
+
+  const filteredMentions = useMemo(() => {
+    if (activeMentionQuery === null) return [];
+    return filterMentionCandidates(mentionCandidates, activeMentionQuery.query);
+  }, [activeMentionQuery, mentionCandidates]);
+
+  const mentionMenuOpen = activeMentionQuery !== null && filteredMentions.length > 0;
+  const safeMentionIndex =
+    filteredMentions.length > 0 ? activeMentionIndex % filteredMentions.length : 0;
 
   // 拖动调整高度：按下时记录起点，拖动期间在 window 上跟踪移动/释放。
   useEffect(() => {
@@ -82,16 +112,70 @@ export function Composer({
     const next = event.target.value;
     // 受控输入 + maxLength 兜底：超出上限不向上传递（原生 maxLength 之外的第二层保护）
     if (maxLength !== undefined && next.length > maxLength) return;
+    setDismissedAt(null);
+    setActiveMentionIndex(0);
+    setCaret(event.target.selectionStart ?? next.length);
     onChange(next);
+  }
+
+  function syncCaret(target: HTMLTextAreaElement) {
+    setCaret(target.selectionStart ?? target.value.length);
+  }
+
+  function selectMentionCandidate(candidate: MentionCandidate) {
+    if (activeMentionQuery === null) return;
+    const { nextValue, nextCaret } = applyMentionSelection(value, activeMentionQuery, candidate);
+    if (maxLength !== undefined && nextValue.length > maxLength) return;
+    setDismissedAt(null);
+    setActiveMentionIndex(0);
+    setCaret(nextCaret);
+    onChange(nextValue);
+    requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(nextCaret, nextCaret);
+      }
+    });
   }
 
   function send() {
     const content = value.trim();
     if (disabled || content.length === 0) return;
+    setDismissedAt(null);
     onSend(content, parseMentions(content));
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    // 群聊 @ 弹窗打开时优先响应上下键、Enter/Tab 确认与 Esc 关闭
+    if (mentionMenuOpen && !composing && !event.nativeEvent.isComposing) {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        setActiveMentionIndex((prev) => (prev + 1) % filteredMentions.length);
+        return;
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        setActiveMentionIndex(
+          (prev) => (prev - 1 + filteredMentions.length) % filteredMentions.length,
+        );
+        return;
+      }
+      if (event.key === 'Enter' || event.key === 'Tab') {
+        const chosen = filteredMentions[safeMentionIndex];
+        if (chosen !== undefined) {
+          event.preventDefault();
+          selectMentionCandidate(chosen);
+          return;
+        }
+      }
+      if (event.key === 'Escape' && activeMentionQuery !== null) {
+        event.preventDefault();
+        setDismissedAt(activeMentionQuery.start);
+        return;
+      }
+    }
+
     if (event.key !== 'Enter') return;
     if (event.shiftKey) return; // Shift+Enter：换行
     // IME 组合中不发送；nativeEvent.isComposing 兜底 compositionend 晚于 keydown 的浏览器
@@ -171,6 +255,80 @@ export function Composer({
           : 'border-slate-500/20 focus-within:border-sky-400/60 focus-within:shadow-[0_0_0_3px_rgba(56,189,248,0.14)]'
       }`}
     >
+      {mentionMenuOpen ? (
+        <div
+          role="listbox"
+          aria-label="选择要提醒的人"
+          data-testid="composer-mention-menu"
+          className="absolute bottom-full left-0 right-0 z-30 mb-2 overflow-hidden rounded-2xl border border-slate-700/80 bg-slate-900/95 shadow-2xl backdrop-blur-xl"
+        >
+          <div className="flex items-center justify-between border-b border-slate-800/80 px-3 py-1.5 text-[11px] text-slate-400">
+            <span>选择要 @ 的成员</span>
+            <span className="hidden font-mono text-[10px] text-slate-500 sm:inline">
+              ↑↓ 选择 · Enter 确认 · Esc 关闭
+            </span>
+          </div>
+          <ul className="max-h-56 overflow-y-auto p-1.5">
+            {filteredMentions.map((item, idx) => {
+              const selected = idx === safeMentionIndex;
+              return (
+                <li key={`${item.type}:${item.id}`}>
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={selected}
+                    data-testid={`mention-option-${item.id}`}
+                    onMouseEnter={() => setActiveMentionIndex(idx)}
+                    onMouseDown={(event) => {
+                      event.preventDefault();
+                      selectMentionCandidate(item);
+                    }}
+                    className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition ${
+                      selected
+                        ? 'bg-sky-500/20 text-slate-50 ring-1 ring-sky-400/40'
+                        : 'text-slate-200 hover:bg-slate-800/70'
+                    }`}
+                  >
+                    {item.avatarUrl ? (
+                      <img
+                        src={item.avatarUrl}
+                        alt={item.name}
+                        className="size-7 shrink-0 rounded-lg object-cover ring-1 ring-slate-700"
+                      />
+                    ) : (
+                      <span
+                        className={`grid size-7 shrink-0 place-items-center rounded-lg font-mono text-xs font-semibold ${
+                          item.type === 'bot'
+                            ? 'border border-indigo-400/35 bg-indigo-500/20 text-cyan-200'
+                            : 'border border-slate-700 bg-slate-800 text-slate-200'
+                        }`}
+                      >
+                        {(item.name.charAt(0) || '?').toUpperCase()}
+                      </span>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate text-xs font-medium">{item.name}</span>
+                        {item.type === 'bot' ? (
+                          <span className="shrink-0 rounded border border-cyan-400/35 bg-cyan-500/15 px-1.5 py-0.2 font-mono text-[9px] text-cyan-200">
+                            Bot
+                          </span>
+                        ) : null}
+                      </div>
+                      {item.subtitle ? (
+                        <p className="truncate font-mono text-[10px] text-slate-400">
+                          {item.subtitle}
+                        </p>
+                      ) : null}
+                    </div>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
+
       <div
         role="separator"
         aria-label="拖动调整输入框高度"
@@ -207,10 +365,14 @@ export function Composer({
 
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <textarea
+            ref={textareaRef}
             data-no-focus-ring="true"
             value={value}
             onChange={handleChange}
             onKeyDown={handleKeyDown}
+            onClick={(event) => syncCaret(event.currentTarget)}
+            onKeyUp={(event) => syncCaret(event.currentTarget)}
+            onSelect={(event) => syncCaret(event.currentTarget)}
             onPaste={handlePaste}
             onCompositionStart={() => setComposing(true)}
             onCompositionEnd={() => setComposing(false)}

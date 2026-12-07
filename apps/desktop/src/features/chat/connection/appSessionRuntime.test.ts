@@ -4,15 +4,26 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => {
   const startRuntime = vi.fn(async () => {});
   const stopRuntime = vi.fn();
+  const reconnectRuntimeIfNeeded = vi.fn();
   const subscribeServerEvents = vi.fn(() => vi.fn());
   const sendMessage = vi.fn();
   const linkFile = vi.fn(async () => ({}));
-  return { startRuntime, stopRuntime, subscribeServerEvents, sendMessage, linkFile };
+  const ensureFreshAccessToken = vi.fn(async () => 'fresh-token');
+  return {
+    startRuntime,
+    stopRuntime,
+    reconnectRuntimeIfNeeded,
+    subscribeServerEvents,
+    sendMessage,
+    linkFile,
+    ensureFreshAccessToken,
+  };
 });
 
 vi.mock('./runtimeManager', () => ({
   startRuntime: mocks.startRuntime,
   stopRuntime: mocks.stopRuntime,
+  reconnectRuntimeIfNeeded: mocks.reconnectRuntimeIfNeeded,
   subscribeServerEvents: mocks.subscribeServerEvents,
 }));
 
@@ -21,6 +32,7 @@ vi.mock('../../auth/api', () => ({
     sendMessage: mocks.sendMessage,
     linkFile: mocks.linkFile,
   },
+  ensureFreshAccessToken: mocks.ensureFreshAccessToken,
 }));
 
 vi.mock('../sync/adapters', () => ({

@@ -7,10 +7,11 @@ import type {
   McpProbeRequest,
 } from '@robochat/api-client';
 import { Button } from '@robochat/ui';
-import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 
 import { apiClient } from '../../features/auth/api';
+import { processLocalAvatarFile } from '../../features/bots/avatarImage';
 import {
   emptyBotExtensions,
   mergeBotParams,
@@ -77,6 +78,9 @@ export function BotEditorPage({
 
   const [name, setName] = useState('');
   const [avatarUrl, setAvatarUrl] = useState('');
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+  const avatarFileInputRef = useRef<HTMLInputElement | null>(null);
   const [provider, setProvider] = useState('');
   const [model, setModel] = useState('');
   const [systemPrompt, setSystemPrompt] = useState('');
@@ -203,6 +207,22 @@ export function BotEditorPage({
     return (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setter(event.target.value);
   }
 
+  async function handleAvatarFileChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setAvatarBusy(true);
+    setAvatarError(null);
+    try {
+      const dataUrl = await processLocalAvatarFile(file);
+      setAvatarUrl(dataUrl);
+    } catch (cause) {
+      setAvatarError(cause instanceof Error ? cause.message : '读取头像失败');
+    } finally {
+      setAvatarBusy(false);
+    }
+  }
+
   const heading = isEdit ? '编辑 Bot' : '新建 Bot';
 
   if (status === 'loading') {
@@ -243,28 +263,100 @@ export function BotEditorPage({
             void handleSubmit();
           }}
         >
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block">
-              <span className="mb-1.5 block text-xs font-medium text-slate-400">名称</span>
+          <div className="grid gap-4 sm:grid-cols-[auto_1fr] sm:items-start">
+            <div className="flex flex-col items-center gap-2">
+              <button
+                type="button"
+                onClick={() => avatarFileInputRef.current?.click()}
+                disabled={avatarBusy}
+                title="点击选择本地图片作为头像"
+                className="group relative grid size-16 place-items-center overflow-hidden rounded-2xl border border-slate-700 bg-slate-950/70 transition hover:border-cyan-400/60"
+              >
+                {avatarUrl.trim().length > 0 ? (
+                  <img
+                    src={avatarUrl}
+                    alt={name || 'Bot 头像预览'}
+                    data-testid="bot-avatar-preview"
+                    className="size-full object-cover"
+                  />
+                ) : (
+                  <span className="font-mono text-lg font-semibold text-cyan-200">
+                    {(name.trim().charAt(0) || 'B').toUpperCase()}
+                  </span>
+                )}
+                <span className="absolute inset-x-0 bottom-0 bg-slate-950/75 py-0.5 text-[10px] text-slate-200 opacity-0 transition group-hover:opacity-100">
+                  更换
+                </span>
+              </button>
               <input
-                value={name}
-                onChange={handleText(setName)}
-                placeholder="Bot 展示名"
-                aria-label="名称"
-                className="w-full rounded-lg border border-slate-700 bg-slate-950/60 px-3 py-2 text-sm text-slate-100 outline-none transition focus:border-indigo-400"
+                ref={avatarFileInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                className="hidden"
+                data-testid="bot-avatar-file-input"
+                onChange={(event) => void handleAvatarFileChange(event)}
               />
-            </label>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={avatarBusy}
+                  onClick={() => avatarFileInputRef.current?.click()}
+                  className="rounded-md border border-slate-700 bg-slate-900/70 px-2 py-0.5 text-[11px] text-cyan-300 transition hover:border-cyan-400/60 disabled:opacity-50"
+                >
+                  {avatarBusy ? '处理中…' : '选择本地图片'}
+                </button>
+                {avatarUrl.trim().length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAvatarUrl('');
+                      setAvatarError(null);
+                    }}
+                    className="rounded-md border border-slate-800 px-1.5 py-0.5 text-[11px] text-slate-400 transition hover:text-red-300"
+                  >
+                    清除
+                  </button>
+                ) : null}
+              </div>
+              {avatarError ? (
+                <p data-testid="bot-avatar-error" className="max-w-36 text-center text-[10px] text-red-400">
+                  {avatarError}
+                </p>
+              ) : null}
+            </div>
 
-            <label className="block">
-              <span className="mb-1.5 block text-xs font-medium text-slate-400">头像 URL</span>
-              <input
-                value={avatarUrl}
-                onChange={handleText(setAvatarUrl)}
-                placeholder="https://…"
-                aria-label="头像 URL"
-                className="w-full rounded-lg border border-slate-700 bg-slate-950/60 px-3 py-2 text-sm text-slate-100 outline-none transition focus:border-indigo-400"
-              />
-            </label>
+            <div className="space-y-3">
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-medium text-slate-400">名称</span>
+                <input
+                  value={name}
+                  onChange={handleText(setName)}
+                  placeholder="Bot 展示名"
+                  aria-label="名称"
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950/60 px-3 py-2 text-sm text-slate-100 outline-none transition focus:border-indigo-400"
+                />
+              </label>
+
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-medium text-slate-400">
+                  头像 URL（可选；也可直接点击左侧「选择本地图片」）
+                </span>
+                <input
+                  value={avatarUrl.startsWith('data:image/') ? '' : avatarUrl}
+                  onChange={(event) => {
+                    setAvatarError(null);
+                    setAvatarUrl(event.target.value);
+                  }}
+                  placeholder={
+                    avatarUrl.startsWith('data:image/')
+                      ? '已选择本地图片（输入 https:// 可替换为外链）'
+                      : 'https://…'
+                  }
+                  aria-label="头像 URL"
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950/60 px-3 py-2 text-sm text-slate-100 outline-none transition focus:border-indigo-400"
+                />
+              </label>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">

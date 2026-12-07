@@ -1,0 +1,31 @@
+import { describe, expect, it } from 'vitest';
+
+import { processLocalAvatarFile } from './avatarImage';
+
+// 1x1 最小合法 PNG 字节
+const TINY_PNG = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+  0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+  0x89, 0x00, 0x00, 0x00, 0x0a, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00,
+  0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae,
+  0x42, 0x60, 0x82,
+]);
+
+describe('processLocalAvatarFile', () => {
+  it('校验 PNG 魔数并生成 data:image/png;base64 URL', async () => {
+    const file = new File([TINY_PNG], 'avatar.png', { type: 'image/png' });
+    const dataUrl = await processLocalAvatarFile(file);
+    expect(dataUrl.startsWith('data:image/')).toBe(true);
+    expect(dataUrl).toContain(';base64,');
+  });
+
+  it('拒绝非图片文件', async () => {
+    const file = new File(['hello world'], 'not-an-image.png', { type: 'image/png' });
+    await expect(processLocalAvatarFile(file)).rejects.toThrow('仅支持 PNG、JPG、WebP 或 GIF');
+  });
+
+  it('拒绝空文件', async () => {
+    const file = new File([], 'empty.png', { type: 'image/png' });
+    await expect(processLocalAvatarFile(file)).rejects.toThrow('空文件');
+  });
+});

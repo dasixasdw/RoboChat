@@ -73,3 +73,46 @@ export async function logout(): Promise<void> {
 export function fetchMe(): Promise<UserOut> {
   return apiClient.me();
 }
+
+const TOKEN_REFRESH_LEAD_SECONDS = 60;
+let tokenRefreshPromise: Promise<string | null> | null = null;
+
+function isAccessTokenExpiringSoon(token: string, leadSeconds = TOKEN_REFRESH_LEAD_SECONDS): boolean {
+  const parts = token.split('.');
+  if (parts.length !== 3 || !parts[1]) return false;
+  try {
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    const payload = JSON.parse(atob(padded)) as { exp?: unknown };
+    if (typeof payload.exp !== 'number') return false;
+    return payload.exp <= Math.floor(Date.now() / 1000) + leadSeconds;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 为长连接握手提供有效的 access_token：若已过期或即将在 60 秒内过期，
+ * 自动使用 refresh_token 静默续期（单飞去重），避免休眠/重启后永久显示离线。
+ */
+export async function ensureFreshAccessToken(): Promise<string | null> {
+  const current = getAccessToken();
+  if (current !== null && !isAccessTokenExpiringSoon(current)) {
+    return current;
+  }
+  const refreshToken = getRefreshToken();
+  if (!refreshToken) return current;
+  if (tokenRefreshPromise !== null) return tokenRefreshPromise;
+
+  tokenRefreshPromise = apiClient
+    .refresh(refreshToken)
+    .then((tokens) => {
+      useAuthStore.getState().setTokens(tokens);
+      return tokens.access_token;
+    })
+    .catch(() => current)
+    .finally(() => {
+      tokenRefreshPromise = null;
+    });
+  return tokenRefreshPromise;
+}

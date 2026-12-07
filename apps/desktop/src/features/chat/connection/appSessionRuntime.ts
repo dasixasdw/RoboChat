@@ -8,14 +8,19 @@ import type {
   SyncEngineSnapshot,
 } from '@robochat/client-core';
 
-import { apiClient } from '../../auth/api';
+import { apiClient, ensureFreshAccessToken } from '../../auth/api';
 import { useAuthStore } from '../../auth/store';
 import { clearImagePreviewCache } from '../../files/chatFile';
 import { getPlatform } from '../../../shared/platform';
 import { usePresenceStore } from '../presence/presenceStore';
 import { createSyncTransport, createUserScopedCache, toKeyValueStorage } from '../sync/adapters';
 import { createOwnedSyncEngine } from '../sync/engineFactory';
-import { startRuntime, stopRuntime, subscribeServerEvents } from './runtimeManager';
+import {
+  reconnectRuntimeIfNeeded,
+  startRuntime,
+  stopRuntime,
+  subscribeServerEvents,
+} from './runtimeManager';
 
 export interface OutboxUiHandlers {
   onAck?: (conversationId: string, clientMsgId: string, sent: MessageOut) => void;
@@ -32,6 +37,34 @@ const snapshotListeners = new Set<SnapshotListener>();
 const pendingFileLinks = new Map<string, string>();
 let activeOutboxHandlers: OutboxUiHandlers | null = null;
 let unsubscribePresenceEvents: (() => void) | null = null;
+let focusListenersRegistered = false;
+let lastPresenceRefreshAt = 0;
+const PRESENCE_FOCUS_COOLDOWN_MS = 5000;
+
+function ensureFocusReconnectListeners(): void {
+  if (focusListenersRegistered || typeof window === 'undefined') return;
+  focusListenersRegistered = true;
+  const onResume = () => {
+    const userId = useAuthStore.getState().user?.id;
+    if (!userId) return;
+    if (engineOwnerId !== userId) {
+      ensureAppSessionRuntime(userId);
+    } else {
+      reconnectRuntimeIfNeeded();
+    }
+    const now = Date.now();
+    if (now - lastPresenceRefreshAt >= PRESENCE_FOCUS_COOLDOWN_MS) {
+      lastPresenceRefreshAt = now;
+      void usePresenceStore.getState().refreshPeers();
+    }
+  };
+  window.addEventListener('focus', onResume);
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') onResume();
+    });
+  }
+}
 
 /** 获取或创建当前账号共享的 SyncEngine；账号切换时自动重置旧账号状态。 */
 export function getAppSyncEngine(userId: string): SyncEngine {
@@ -104,6 +137,7 @@ export function ensureAppSessionRuntime(userId: string): void {
   const cache = createUserScopedCache(toKeyValueStorage(getPlatform().storage), userId);
   if (cache === null) return;
   const transport = createSyncTransport();
+  ensureFocusReconnectListeners();
 
   if (unsubscribePresenceEvents === null && typeof subscribeServerEvents === 'function') {
     unsubscribePresenceEvents = subscribeServerEvents((event) => {
@@ -123,6 +157,7 @@ export function ensureAppSessionRuntime(userId: string): void {
     engine,
     cache,
     transport,
+    getToken: ensureFreshAccessToken,
     onOutboxFailed: (item) => {
       if (useAuthStore.getState().user?.id !== userId) return;
       activeOutboxHandlers?.onFailed?.(item);

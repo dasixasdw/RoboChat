@@ -241,7 +241,18 @@ def install_exception_handlers(app: FastAPI) -> None:
             request_id=get_request_id(),
         )
         structlog.contextvars.unbind_contextvars()
+        # ServerErrorMiddleware 位于 CORSMiddleware 外侧；补齐允许来源的 CORS 头，
+        # 避免桌面端 WebView2 把 500 误判为「无法连接服务器」。
+        headers: dict[str, str] = {}
+        origin = request.headers.get("origin")
+        settings = getattr(request.app.state, "settings", None)
+        allowed_origins = getattr(settings, "cors_origins", ()) if settings is not None else ()
+        if origin and ("*" in allowed_origins or origin in allowed_origins):
+            headers["Access-Control-Allow-Origin"] = origin
+            headers["Access-Control-Allow-Credentials"] = "true"
+            headers["Vary"] = "Origin"
         return JSONResponse(
             status_code=500,
             content=error_payload(ErrorCode.INTERNAL_ERROR, "服务器内部错误，请稍后重试"),
+            headers=headers or None,
         )

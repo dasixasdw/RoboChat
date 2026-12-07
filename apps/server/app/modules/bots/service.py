@@ -21,7 +21,7 @@ from app.core.config import Settings
 from app.core.e2ee import E2eeError, create_identity, decrypt_message
 from app.core.errors import AppError, ErrorCode, ForbiddenError, NotFoundError
 from app.modules.ai import AISecretBox
-from app.modules.bots.key_service import BotKeyService
+from app.modules.bots.key_service import BotKeyError, BotKeyService
 from app.modules.bots.models import Bot
 from app.modules.bots.repository import BotRepository
 from app.modules.bots.schemas import (
@@ -64,22 +64,31 @@ class BotService:
         bot.tools = payload.tools or []
         bot.api_key_ciphertext = self._encrypt_api_key(payload.api_key)
         bot.enabled = payload.enabled
-        await self._repo.create_key_version(
-            bot_id=bot.id,
-            version=1,
-            public_key_bundle=identity.public_key_bundle,
-            encrypted_seed_768=self._keys.encrypt_seed(
+        try:
+            encrypted_seed_768 = self._keys.encrypt_seed(
                 identity.secret_keys["ml-kem-768"],
                 bot_id=bot.id,
                 version=1,
                 kem_id="ml-kem-768",
-            ),
-            encrypted_seed_1024=self._keys.encrypt_seed(
+            )
+            encrypted_seed_1024 = self._keys.encrypt_seed(
                 identity.secret_keys["ml-kem-1024"],
                 bot_id=bot.id,
                 version=1,
                 kem_id="ml-kem-1024",
-            ),
+            )
+        except BotKeyError as exc:
+            raise AppError(
+                ErrorCode.INTERNAL_ERROR,
+                f"服务端未配置 BOT_MASTER_KEY，无法创建 Bot 密钥（{exc}）",
+                status_code=503,
+            ) from exc
+        await self._repo.create_key_version(
+            bot_id=bot.id,
+            version=1,
+            public_key_bundle=identity.public_key_bundle,
+            encrypted_seed_768=encrypted_seed_768,
+            encrypted_seed_1024=encrypted_seed_1024,
         )
         await self._session.commit()
         # server_default 的 created_at/updated_at 在 INSERT/UPDATE 后可能过期，需重新加载
@@ -208,22 +217,31 @@ class BotService:
         identity = create_identity(_KEM_IDS)
         await self._repo.deactivate_keys(bot_id)
         version = await self._repo.latest_version(bot_id) + 1
-        await self._repo.create_key_version(
-            bot_id=bot_id,
-            version=version,
-            public_key_bundle=identity.public_key_bundle,
-            encrypted_seed_768=self._keys.encrypt_seed(
+        try:
+            encrypted_seed_768 = self._keys.encrypt_seed(
                 identity.secret_keys["ml-kem-768"],
                 bot_id=bot_id,
                 version=version,
                 kem_id="ml-kem-768",
-            ),
-            encrypted_seed_1024=self._keys.encrypt_seed(
+            )
+            encrypted_seed_1024 = self._keys.encrypt_seed(
                 identity.secret_keys["ml-kem-1024"],
                 bot_id=bot_id,
                 version=version,
                 kem_id="ml-kem-1024",
-            ),
+            )
+        except BotKeyError as exc:
+            raise AppError(
+                ErrorCode.INTERNAL_ERROR,
+                f"服务端未配置 BOT_MASTER_KEY，无法轮换 Bot 密钥（{exc}）",
+                status_code=503,
+            ) from exc
+        await self._repo.create_key_version(
+            bot_id=bot_id,
+            version=version,
+            public_key_bundle=identity.public_key_bundle,
+            encrypted_seed_768=encrypted_seed_768,
+            encrypted_seed_1024=encrypted_seed_1024,
         )
         await self._session.commit()
         return BotPublicKeyOut(
