@@ -3,10 +3,12 @@
 # 使用（Linux）：
 #   cp deploy/.env.prod.example deploy/.env.prod    # 编辑密码/密钥
 #   docker compose -f deploy/compose.prod.yml --env-file deploy/.env.prod build server
+#   # 先起依赖并等 healthy：否则迁移容器里解析不到 postgres 主机名（gaierror）
+#   docker compose -f deploy/compose.prod.yml --env-file deploy/.env.prod up -d postgres redis
 #   docker compose -f deploy/compose.prod.yml --env-file deploy/.env.prod \
 #     run --rm --no-deps --entrypoint alembic server upgrade head
 #   docker compose -f deploy/compose.prod.yml --env-file deploy/.env.prod \
-#     up -d --no-deps server
+#     up -d --no-deps server tcp-tls
 #   curl http://127.0.0.1:8000/healthz
 #
 # 公网部署请在前面加 TLS 反代（Caddy/Nginx），并把桌面端构建期的 VITE_API_BASE_URL 指向 https 地址。
@@ -49,7 +51,8 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.server
       args:
-        # 国内服务器可在 deploy/.env.prod 设置 UV_INDEX_URL 加速依赖下载
+        # 国内服务器可在 deploy/.env.prod 设置 PIP_INDEX_URL / UV_INDEX_URL 加速构建
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
         UV_INDEX_URL: ${UV_INDEX_URL:-https://pypi.org/simple}
     restart: unless-stopped
     init: true

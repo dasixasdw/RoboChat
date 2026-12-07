@@ -27,7 +27,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PATH="/app/.venv/bin:$PATH"
 
 # uv 版本与本地/CI 保持一致（依赖由 apps/server/uv.lock 锁定）
-RUN pip install --no-cache-dir "uv==0.12.12"
+# 国内构建卡在 pypi.org 时，传 --build-arg PIP_INDEX_URL=<镜像>；默认官方 PyPI
+ARG PIP_INDEX_URL=https://pypi.org/simple
+RUN pip install --no-cache-dir --timeout 120 -i "${PIP_INDEX_URL}" "uv==0.12.12"
 
 WORKDIR /app
 
