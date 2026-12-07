@@ -698,6 +698,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/presence/peers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询与自己建立过通讯的联系人在线列表 */
+        get: operations["list_peer_presences_api_v1_presence_peers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stickers": {
         parameters: {
             query?: never;
@@ -2221,6 +2238,47 @@ export interface components {
              * @description 所有会话未读总数（不含免打扰过滤）
              */
             total_unread: number;
+        };
+        /**
+         * PeerPresenceListOut
+         * @description 当前用户建立过通讯的联系人在线状态列表。
+         */
+        PeerPresenceListOut: {
+            /** Items */
+            items: components["schemas"]["PeerPresenceOut"][];
+            /** Online Count */
+            online_count: number;
+            /** Total Count */
+            total_count: number;
+        };
+        /**
+         * PeerPresenceOut
+         * @description 与当前用户建立过通讯的联系人在线状态（仅含公开字段与在线状态）。
+         */
+        PeerPresenceOut: {
+            /** Avatar Url */
+            avatar_url?: string | null;
+            /**
+             * Direct Conversation Id
+             * @description 若双方已建立单聊，返回该单聊会话 ID 以便一键跳转
+             */
+            direct_conversation_id?: string | null;
+            /** Display Name */
+            display_name: string;
+            /**
+             * Last Seen At
+             * @description 最近一次在线时间（离线时可展示「最后在线」）
+             */
+            last_seen_at?: string | null;
+            /** Online */
+            online: boolean;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+            /** Username */
+            username: string;
         };
         /**
          * PresenceListOut
@@ -4347,6 +4405,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NotificationSummaryOut"];
+                };
+            };
+        };
+    };
+    list_peer_presences_api_v1_presence_peers_get: {
+        parameters: {
+            query?: {
+                /** @description 仅返回当前在线的联系人 */
+                online_only?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeerPresenceListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

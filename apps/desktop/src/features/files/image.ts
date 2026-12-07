@@ -97,8 +97,127 @@ export async function validateImageFile(file: File): Promise<ValidatedImage> {
   return { format: sniffed, mime, filename };
 }
 
-/** 解码图片取得像素尺寸（浏览器/WebView 环境）。 */
-export async function readImageDimensions(file: Blob): Promise<{ width: number; height: number }> {
+/**
+ * 直接从二进制文件头解析图片像素尺寸（支持 PNG / GIF / WebP(VP8/VP8L/VP8X) / JPEG）：
+ * 不依赖 DOM `Image` 或 `blob:` URL，彻底规避 Tauri WebView2 下 `blob:` 解码失败导致的「无法解析图片尺寸」。
+ */
+export function parseImageDimensionsFromBytes(
+  bytes: Uint8Array,
+): { width: number; height: number } | null {
+  const format = sniffFormat(bytes);
+  if (format === null) return null;
+
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+
+  if (format === 'png') {
+    if (bytes.length < 24) return null;
+    // IHDR 紧跟在 8 字节 PNG 签名 + 4 字节长度之后
+    if (bytes[12] !== 0x49 || bytes[13] !== 0x48 || bytes[14] !== 0x44 || bytes[15] !== 0x52) {
+      return null;
+    }
+    const width = view.getUint32(16, false);
+    const height = view.getUint32(20, false);
+    return width > 0 && height > 0 ? { width, height } : null;
+  }
+
+  if (format === 'gif') {
+    if (bytes.length < 10) return null;
+    const width = view.getUint16(6, true);
+    const height = view.getUint16(8, true);
+    return width > 0 && height > 0 ? { width, height } : null;
+  }
+
+  if (format === 'webp') {
+    if (bytes.length < 26) return null;
+    const c0 = bytes[12];
+    const c1 = bytes[13];
+    const c2 = bytes[14];
+    const c3 = bytes[15];
+    // VP8X（扩展 WebP：透明通道/动图/EXIF/ICC）
+    if (c0 === 0x56 && c1 === 0x50 && c2 === 0x38 && c3 === 0x58) {
+      if (bytes.length < 30) return null;
+      const width = 1 + (bytes[24]! | (bytes[25]! << 8) | (bytes[26]! << 16));
+      const height = 1 + (bytes[27]! | (bytes[28]! << 8) | (bytes[29]! << 16));
+      return width > 0 && height > 0 ? { width, height } : null;
+    }
+    // VP8 （有损简单 WebP）
+    if (c0 === 0x56 && c1 === 0x50 && c2 === 0x38 && c3 === 0x20) {
+      if (bytes.length < 30) return null;
+      if (bytes[23] !== 0x9d || bytes[24] !== 0x01 || bytes[25] !== 0x2a) return null;
+      const width = view.getUint16(26, true) & 0x3fff;
+      const height = view.getUint16(28, true) & 0x3fff;
+      return width > 0 && height > 0 ? { width, height } : null;
+    }
+    // VP8L（无损 WebP）
+    if (c0 === 0x56 && c1 === 0x50 && c2 === 0x38 && c3 === 0x4c) {
+      if (bytes.length < 25 || bytes[20] !== 0x2f) return null;
+      const bits = view.getUint32(21, true);
+      const width = (bits & 0x3fff) + 1;
+      const height = ((bits >> 14) & 0x3fff) + 1;
+      return width > 0 && height > 0 ? { width, height } : null;
+    }
+    return null;
+  }
+
+  // JPEG：顺序扫描段标记直至 SOF0..SOF15（跳过 DHT 0xC4 / JPG 0xC8 / DAC 0xCC）
+  let offset = 2;
+  while (offset + 1 < bytes.length) {
+    while (offset < bytes.length && bytes[offset] !== 0xff) {
+      offset += 1;
+    }
+    while (offset < bytes.length && bytes[offset] === 0xff) {
+      offset += 1;
+    }
+    if (offset >= bytes.length) break;
+    const marker = bytes[offset]!;
+    offset += 1;
+
+    if (marker === 0xd9 || marker === 0xda) break; // EOI / SOS
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) continue; // 无长度段
+
+    if (offset + 2 > bytes.length) break;
+    const segmentLength = view.getUint16(offset, false);
+    if (segmentLength < 2) break;
+
+    const isSof =
+      marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
+    if (isSof) {
+      if (offset + 7 > bytes.length) break;
+      const height = view.getUint16(offset + 3, false);
+      const width = view.getUint16(offset + 5, false);
+      return width > 0 && height > 0 ? { width, height } : null;
+    }
+
+    offset += segmentLength;
+  }
+
+  return null;
+}
+
+/** 解码图片取得像素尺寸：优先直接解析二进制头，失败再依次回退 createImageBitmap 与 DOM Image。 */
+export async function readImageDimensions(
+  file: Blob,
+  bytes?: Uint8Array,
+): Promise<{ width: number; height: number }> {
+  const raw = bytes ?? new Uint8Array(await file.arrayBuffer());
+  const parsed = parseImageDimensionsFromBytes(raw);
+  if (parsed !== null) return parsed;
+
+  if (typeof globalThis.createImageBitmap === 'function') {
+    try {
+      const bitmap = await globalThis.createImageBitmap(file);
+      try {
+        if (bitmap.width > 0 && bitmap.height > 0) {
+          return { width: bitmap.width, height: bitmap.height };
+        }
+      } finally {
+        bitmap.close();
+      }
+    } catch {
+      // 继续尝试 Image 兜底
+    }
+  }
+
   const url = URL.createObjectURL(file);
   try {
     const image = new Image();
@@ -107,6 +226,9 @@ export async function readImageDimensions(file: Blob): Promise<{ width: number; 
       image.onerror = () => reject(new Error('无法解析图片尺寸'));
       image.src = url;
     });
+    if (image.naturalWidth <= 0 || image.naturalHeight <= 0) {
+      throw new Error('无法解析图片尺寸');
+    }
     return { width: image.naturalWidth, height: image.naturalHeight };
   } finally {
     URL.revokeObjectURL(url);

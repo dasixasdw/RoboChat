@@ -4,14 +4,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => {
   const startRuntime = vi.fn(async () => {});
   const stopRuntime = vi.fn();
+  const subscribeServerEvents = vi.fn(() => vi.fn());
   const sendMessage = vi.fn();
   const linkFile = vi.fn(async () => ({}));
-  return { startRuntime, stopRuntime, sendMessage, linkFile };
+  return { startRuntime, stopRuntime, subscribeServerEvents, sendMessage, linkFile };
 });
 
 vi.mock('./runtimeManager', () => ({
   startRuntime: mocks.startRuntime,
   stopRuntime: mocks.stopRuntime,
+  subscribeServerEvents: mocks.subscribeServerEvents,
 }));
 
 vi.mock('../../auth/api', () => ({

@@ -15,6 +15,8 @@ export interface ConversationListProps {
   selectedId: string | null;
   onSelect: (id: string) => void;
   onRetry: () => void;
+  /** 单聊会话 ID → 对方在线状态映射（用于展示在线小绿点）。 */
+  peerOnlineByConversationId?: Readonly<Record<string, boolean>>;
 }
 
 /**
@@ -27,6 +29,7 @@ export function ConversationList({
   selectedId,
   onSelect,
   onRetry,
+  peerOnlineByConversationId,
 }: ConversationListProps) {
   const sorted = useMemo(() => sortConversations(conversations), [conversations]);
 
@@ -65,6 +68,11 @@ export function ConversationList({
           conversation={conversation}
           selected={conversation.id === selectedId}
           onSelect={onSelect}
+          peerOnline={
+            conversation.type === 'direct' && peerOnlineByConversationId !== undefined
+              ? (peerOnlineByConversationId[conversation.id] ?? null)
+              : null
+          }
         />
       ))}
     </div>

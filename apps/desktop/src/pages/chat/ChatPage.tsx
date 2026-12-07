@@ -1,7 +1,7 @@
-import type { ConversationOut, UserOut } from '@robochat/api-client';
+import type { ConversationOut, PeerPresenceOut, UserOut } from '@robochat/api-client';
 import type { SyncEngine, SyncMessage } from '@robochat/client-core';
 import type { MessageCompletedData, MessageDeltaData, MessageFailedData } from '@robochat/ws-protocol';
-import { createClientId } from '@robochat/shared';
+import { createClientId, formatDateTime } from '@robochat/shared';
 import { Button } from '@robochat/ui';
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -21,6 +21,7 @@ import {
 } from '../../features/chat/bots/sessionBot';
 import { ConversationList } from '../../features/chat/conversations/ConversationList';
 import {
+  toConversationSummary,
   updateConversationTitle,
   upsertConversation,
 } from '../../features/chat/conversations/conversationMappers';
@@ -127,7 +128,14 @@ import {
 } from '../../features/chat/streaming/drafts';
 import { botIdentitiesFromMembers, type BotIdentity } from '../../features/chat/streaming/botIdentity';
 import type { StreamingDraft } from '../../features/chat/streaming/types';
+import { usePresenceStore } from '../../features/chat/presence/presenceStore';
 import { getPlatform } from '../../shared/platform';
+
+function formatLastSeen(iso: string | null | undefined): string | null {
+  if (iso == null || iso === '') return null;
+  if (Number.isNaN(new Date(iso).getTime())) return null;
+  return formatDateTime(iso);
+}
 
 function Sidebar({
   user,
@@ -137,6 +145,7 @@ function Sidebar({
   onSelectConversation,
   onRetryConversations,
   onNewConversation,
+  onOpenPeerChat,
 }: {
   user: UserOut;
   conversations: readonly ConversationSummary[];
@@ -145,13 +154,29 @@ function Sidebar({
   onSelectConversation: (id: string) => void;
   onRetryConversations: () => void;
   onNewConversation: () => void;
+  onOpenPeerChat: (peer: PeerPresenceOut) => Promise<void>;
 }) {
   const navigate = useNavigate();
   const displayName = useProfileStore((state) => state.displayName);
   const avatarDataUrl = useProfileStore((state) => state.avatarDataUrl);
   const effectiveName = displayName ?? user.display_name;
   const [search, setSearch] = useState('');
+  const [tab, setTab] = useState<'conversations' | 'contacts'>('conversations');
+  const [onlineOnly, setOnlineOnly] = useState(false);
+  const [openingPeerId, setOpeningPeerId] = useState<string | null>(null);
 
+  const peers = usePresenceStore((state) => state.peers);
+  const peersLoading = usePresenceStore((state) => state.loading);
+  const peersError = usePresenceStore((state) => state.error);
+  const directPeerByConversationId = usePresenceStore((state) => state.directPeerByConversationId);
+  const refreshPeers = usePresenceStore((state) => state.refreshPeers);
+
+  const peerOnlineByConversationId: Record<string, boolean> = {};
+  for (const [conversationId, peer] of Object.entries(directPeerByConversationId)) {
+    peerOnlineByConversationId[conversationId] = peer.online;
+  }
+
+  const onlinePeerCount = peers.filter((peer) => peer.online).length;
   const trimmed = search.trim().toLowerCase();
   const visibleConversations =
     trimmed.length === 0
@@ -161,6 +186,26 @@ function Sidebar({
             item.title.toLowerCase().includes(trimmed) ||
             item.last_message_preview.toLowerCase().includes(trimmed),
         );
+
+  const visiblePeers = peers.filter((peer) => {
+    if (onlineOnly && !peer.online) return false;
+    if (trimmed.length === 0) return true;
+    return (
+      peer.display_name.toLowerCase().includes(trimmed) ||
+      peer.username.toLowerCase().includes(trimmed)
+    );
+  });
+
+  async function handlePeerClick(peer: PeerPresenceOut) {
+    if (openingPeerId !== null) return;
+    setOpeningPeerId(peer.user_id);
+    try {
+      await onOpenPeerChat(peer);
+      setTab('conversations');
+    } finally {
+      setOpeningPeerId(null);
+    }
+  }
 
   return (
     <aside className="rc-sidebar flex w-[288px] shrink-0 flex-col">
@@ -189,17 +234,60 @@ function Sidebar({
       </button>
 
       <div className="flex min-h-0 flex-1 flex-col p-3.5">
-        <div className="mb-3 flex shrink-0 items-center justify-between px-1">
-          <div className="flex items-center gap-2">
-            <p className="text-xs font-semibold tracking-wide text-slate-300">会话</p>
-            <span className="rc-pill px-2 py-0 font-mono text-[10px] tabular-nums text-slate-400">
-              {visibleConversations.length}
-            </span>
+        <div className="mb-3 flex shrink-0 items-center justify-between gap-2">
+          <div
+            role="tablist"
+            aria-label="侧边栏视图"
+            className="grid flex-1 grid-cols-2 rounded-xl border border-slate-500/20 bg-slate-950/40 p-0.5"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'conversations'}
+              onClick={() => setTab('conversations')}
+              className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11px] font-medium transition ${
+                tab === 'conversations'
+                  ? 'bg-gradient-to-r from-indigo-500/80 to-sky-500/80 text-white shadow-sm'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <span>会话</span>
+              <span className="font-mono text-[10px] tabular-nums opacity-85">
+                {conversations.length}
+              </span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'contacts'}
+              onClick={() => {
+                setTab('contacts');
+                void refreshPeers();
+              }}
+              className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11px] font-medium transition ${
+                tab === 'contacts'
+                  ? 'bg-gradient-to-r from-indigo-500/80 to-sky-500/80 text-white shadow-sm'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`size-1.5 rounded-full ${
+                  onlinePeerCount > 0
+                    ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)]'
+                    : 'bg-slate-500'
+                }`}
+              />
+              <span>联系人</span>
+              <span className="font-mono text-[10px] tabular-nums opacity-85">
+                {onlinePeerCount}/{peers.length}
+              </span>
+            </button>
           </div>
           <Button
             variant="secondary"
             onClick={onNewConversation}
-            className="px-3 py-1 text-[11px]"
+            className="shrink-0 px-2.5 py-1.5 text-[11px]"
           >
             新建
           </Button>
@@ -210,19 +298,124 @@ function Sidebar({
             type="search"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="搜索会话或消息预览…"
-            aria-label="搜索会话"
+            placeholder={tab === 'conversations' ? '搜索会话或消息预览…' : '筛选通讯联系人…'}
+            aria-label={tab === 'conversations' ? '搜索会话' : '筛选通讯联系人'}
             className="rc-input w-full rounded-xl px-3.5 py-2 text-xs placeholder:text-slate-400/80"
           />
         </div>
 
-        <ConversationList
-          status={conversationStatus}
-          conversations={visibleConversations}
-          selectedId={selectedConversationId}
-          onSelect={onSelectConversation}
-          onRetry={onRetryConversations}
-        />
+        {tab === 'conversations' ? (
+          <ConversationList
+            status={conversationStatus}
+            conversations={visibleConversations}
+            selectedId={selectedConversationId}
+            onSelect={onSelectConversation}
+            onRetry={onRetryConversations}
+            peerOnlineByConversationId={peerOnlineByConversationId}
+          />
+        ) : (
+          <div className="flex min-h-0 flex-1 flex-col">
+            <div className="mb-2.5 flex shrink-0 items-center justify-between gap-2 px-0.5">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setOnlineOnly(false)}
+                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-medium transition ${
+                    !onlineOnly
+                      ? 'border border-sky-400/40 bg-sky-500/15 text-sky-200'
+                      : 'border border-transparent text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  全部 {peers.length}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOnlineOnly(true)}
+                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-medium transition ${
+                    onlineOnly
+                      ? 'border border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                      : 'border border-transparent text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  仅在线 {onlinePeerCount}
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => void refreshPeers()}
+                disabled={peersLoading}
+                className="text-[10px] text-slate-400 transition hover:text-sky-300 disabled:opacity-50"
+              >
+                {peersLoading ? '刷新中…' : '刷新'}
+              </button>
+            </div>
+
+            {peersError !== null ? (
+              <div className="flex flex-1 flex-col items-center justify-center gap-2 px-3 py-6 text-center">
+                <p className="text-xs text-rose-300">{peersError}</p>
+                <Button variant="secondary" onClick={() => void refreshPeers()} className="text-xs">
+                  重试
+                </Button>
+              </div>
+            ) : visiblePeers.length === 0 ? (
+              <div className="flex flex-1 items-center justify-center px-3 py-6 text-center text-xs text-slate-500">
+                {peers.length === 0
+                  ? '暂无建立过通讯的联系人'
+                  : onlineOnly
+                  ? '当前没有在线联系人'
+                  : '未找到匹配的联系人'}
+              </div>
+            ) : (
+              <div className="min-h-0 flex-1 space-y-1 overflow-y-auto">
+                {visiblePeers.map((peer) => {
+                  const lastSeenText = formatLastSeen(peer.last_seen_at);
+                  const busy = openingPeerId === peer.user_id;
+                  return (
+                    <button
+                      key={peer.user_id}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handlePeerClick(peer)}
+                      className="group flex w-full items-center gap-3 rounded-2xl border border-transparent px-3 py-2.5 text-left transition hover:border-slate-500/20 hover:bg-white/[0.045] disabled:opacity-60"
+                    >
+                      <div className="relative grid size-9 shrink-0 place-items-center rounded-2xl border border-slate-500/25 bg-gradient-to-br from-slate-800/85 to-slate-900/85 text-xs font-semibold text-slate-200">
+                        {(peer.display_name.charAt(0) || '?').toUpperCase()}
+                        <span
+                          title={peer.online ? '在线' : '离线'}
+                          className={`absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full border-2 border-slate-950 ${
+                            peer.online
+                              ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]'
+                              : 'bg-slate-500/80'
+                          }`}
+                        />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-sm font-medium text-slate-100">
+                            {peer.display_name}
+                          </span>
+                          <span
+                            className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                              peer.online
+                                ? 'border border-emerald-400/30 bg-emerald-500/12 text-emerald-300'
+                                : 'border border-slate-600/30 bg-slate-800/60 text-slate-400'
+                            }`}
+                          >
+                            {peer.online ? '在线' : '离线'}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 truncate text-[11px] text-slate-400">
+                          @{peer.username}
+                          {!peer.online && lastSeenText !== null ? ` · 最近在线 ${lastSeenText}` : ''}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </aside>
   );
@@ -298,6 +491,13 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
   const runtimeStatus = useRuntimeStore((state) => state.status);
   const runtimeRttMs = useRuntimeStore((state) => state.rttMs);
   const e2eeStatus = useE2eeStore((state) => state.status);
+  const directPeerByConversationId = usePresenceStore((state) => state.directPeerByConversationId);
+  const presenceByUserId = usePresenceStore((state) => state.byUserId);
+  const conversationMemberIds = usePresenceStore((state) => state.conversationMemberIds);
+  const refreshPeers = usePresenceStore((state) => state.refreshPeers);
+  const refreshConversationPresence = usePresenceStore(
+    (state) => state.refreshConversationPresence,
+  );
   const draftsByConversation = useStreamingStore((state) => state.draftsByConversation);
   const notificationsEnabled = useNotificationSettings((state) => state.enabled);
   const retryingRef = useRef<Set<string>>(new Set());
@@ -1367,6 +1567,18 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
     });
   }, []);
 
+  // 刷新通讯联系人在线列表：进入页面、会话数量变化或重连恢复在线时同步一次最新状态。
+  useEffect(() => {
+    if (user?.id == null) return;
+    void refreshPeers();
+  }, [user?.id, conversations.length, runtimeStatus, refreshPeers]);
+
+  // 选中会话时拉取该会话成员的在线状态（支撑群聊在线人数与单聊实时状态兜底）。
+  useEffect(() => {
+    if (user?.id == null || selectedConversationId === null) return;
+    void refreshConversationPresence(selectedConversationId);
+  }, [user?.id, selectedConversationId, refreshConversationPresence]);
+
   // 断线时清理临时草稿：草稿为纯内存态（不持久化），断线期间错过的 delta 无法补齐，
   // 重连后由 sync 恢复正式消息，避免残留「生成中…」的失效草稿。
   useEffect(() => {
@@ -1377,10 +1589,56 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
     setConversations((prev) => upsertConversation(prev, summary));
     setSelectedConversationId(summary.id);
     setShowNewConversation(false);
+    void refreshPeers();
+  }
+
+  async function handleOpenPeerChat(peer: PeerPresenceOut) {
+    if (peer.direct_conversation_id) {
+      setSelectedConversationId(peer.direct_conversation_id);
+      return;
+    }
+    try {
+      const created = await apiClient.createConversation({
+        type: 'direct',
+        member_ids: [peer.user_id],
+      });
+      const summary = toConversationSummary(created, peer.display_name || peer.username);
+      setConversations((prev) => upsertConversation(prev, summary));
+      setSelectedConversationId(summary.id);
+      void refreshPeers();
+    } catch {
+      setConversationNotice('打开与该联系人的单聊失败，请稍后重试');
+    }
   }
 
   const activeConversation =
     conversations.find((conversation) => conversation.id === selectedConversationId) ?? null;
+
+  // 当前会话的对方 / 群成员在线状态计算
+  const activeDirectPeer =
+    activeConversation?.type === 'direct'
+      ? (directPeerByConversationId[activeConversation.id] ?? null)
+      : null;
+  const activeDirectPresence =
+    activeDirectPeer !== null
+      ? (presenceByUserId[activeDirectPeer.user_id] ?? {
+          user_id: activeDirectPeer.user_id,
+          online: activeDirectPeer.online,
+          last_seen_at: activeDirectPeer.last_seen_at ?? null,
+        })
+      : activeConversation?.type === 'direct'
+      ? (() => {
+          const members = conversationMemberIds[activeConversation.id] ?? [];
+          const otherId = members.find((id) => id !== user?.id);
+          return otherId !== undefined ? (presenceByUserId[otherId] ?? null) : null;
+        })()
+      : null;
+  const activeGroupMemberIds =
+    activeConversation?.type === 'group' ? (conversationMemberIds[activeConversation.id] ?? []) : [];
+  const activeGroupOnlineCount = activeGroupMemberIds.filter((memberId) => {
+    if (memberId === user?.id && (connectionStatus ?? runtimeStatus) === 'online') return true;
+    return presenceByUserId[memberId]?.online === true;
+  }).length;
 
   async function openMemberDialog() {
     if (selectedConversationId === null) return;
@@ -1418,6 +1676,7 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
         onSelectConversation={setSelectedConversationId}
         onRetryConversations={handleRetryConversations}
         onNewConversation={() => setShowNewConversation(true)}
+        onOpenPeerChat={handleOpenPeerChat}
       />
       <main
         onDragEnter={handleChatDragEnter}
@@ -1446,8 +1705,18 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
           <div className="min-w-0">
             {activeConversation !== null ? (
               <div className="flex items-center gap-3">
-                <div className="grid size-10 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-indigo-500/35 via-violet-500/30 to-sky-400/30 text-sm font-semibold text-white ring-1 ring-white/10">
+                <div className="relative grid size-10 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-indigo-500/35 via-violet-500/30 to-sky-400/30 text-sm font-semibold text-white ring-1 ring-white/10">
                   {(activeConversation.title.charAt(0) || '?').toUpperCase()}
+                  {activeConversation.type === 'direct' && activeDirectPresence !== null ? (
+                    <span
+                      title={activeDirectPresence.online ? '对方在线' : '对方离线'}
+                      className={`absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2 border-slate-950 ${
+                        activeDirectPresence.online
+                          ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]'
+                          : 'bg-slate-500/80'
+                      }`}
+                    />
+                  ) : null}
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
@@ -1457,9 +1726,56 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
                     <span className="rc-pill text-[10px] text-slate-300">
                       {activeConversation.type === 'group' ? '群聊' : '单聊'}
                     </span>
+                    {activeConversation.type === 'direct' && activeDirectPresence !== null ? (
+                      <span
+                        data-testid="peer-presence-badge"
+                        title={
+                          activeDirectPresence.online
+                            ? '对方当前在线'
+                            : formatLastSeen(activeDirectPresence.last_seen_at) !== null
+                            ? `对方离线 · 最近在线 ${formatLastSeen(activeDirectPresence.last_seen_at)}`
+                            : '对方当前离线'
+                        }
+                        className={`rc-pill text-[10px] ${
+                          activeDirectPresence.online
+                            ? 'border-emerald-400/30 bg-emerald-500/12 text-emerald-300'
+                            : 'text-slate-400'
+                        }`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`size-1.5 rounded-full ${
+                            activeDirectPresence.online
+                              ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)]'
+                              : 'bg-slate-500'
+                          }`}
+                        />
+                        {activeDirectPresence.online ? '对方在线' : '对方离线'}
+                      </span>
+                    ) : null}
+                    {activeConversation.type === 'group' && activeGroupMemberIds.length > 0 ? (
+                      <span
+                        data-testid="group-presence-badge"
+                        className="rc-pill border-emerald-400/25 bg-emerald-500/10 font-mono text-[10px] tabular-nums text-emerald-300"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`size-1.5 rounded-full ${
+                            activeGroupOnlineCount > 0 ? 'bg-emerald-400' : 'bg-slate-500'
+                          }`}
+                        />
+                        {activeGroupOnlineCount}/{activeGroupMemberIds.length} 人在线
+                      </span>
+                    ) : null}
                   </div>
                   <p className="mt-0.5 text-xs text-slate-400">
                     {activeConversation.type === 'group' ? '群聊会话' : '单聊会话'}
+                    {activeConversation.type === 'direct' &&
+                    activeDirectPresence !== null &&
+                    !activeDirectPresence.online &&
+                    formatLastSeen(activeDirectPresence.last_seen_at) !== null
+                      ? ` · 最近在线 ${formatLastSeen(activeDirectPresence.last_seen_at)}`
+                      : ''}
                     {activeConversation.unread > 0 ? ` · ${activeConversation.unread} 条未读` : ''}
                   </p>
                 </div>

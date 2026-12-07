@@ -213,11 +213,16 @@ class ConversationRepository:
         return (await self._session.execute(statement)).first() is not None
 
     async def peer_user_ids(self, user_id: uuid.UUID) -> list[uuid.UUID]:
-        """与该用户有共同会话的活跃用户（presence 广播范围）。"""
-        mine = select(ConversationMember.conversation_id).where(
-            ConversationMember.principal_type == "user",
-            ConversationMember.principal_id == user_id,
-            ConversationMember.left_at.is_(None),
+        """与该用户有共同会话的活跃用户（presence 广播与联系人在线列表范围）。"""
+        mine = (
+            select(ConversationMember.conversation_id)
+            .join(Conversation, Conversation.id == ConversationMember.conversation_id)
+            .where(
+                Conversation.deleted_at.is_(None),
+                ConversationMember.principal_type == "user",
+                ConversationMember.principal_id == user_id,
+                ConversationMember.left_at.is_(None),
+            )
         )
         statement = (
             select(ConversationMember.principal_id)
@@ -229,6 +234,30 @@ class ConversationRepository:
             .distinct()
         )
         return list((await self._session.execute(statement)).scalars().all())
+
+    async def list_direct_peer_conversations(
+        self, user_id: uuid.UUID
+    ) -> dict[uuid.UUID, uuid.UUID]:
+        """返回当前用户所有活跃单聊对应的 `{对方 user_id: conversation_id}` 映射。"""
+        mine = aliased(ConversationMember)
+        peer = aliased(ConversationMember)
+        statement = (
+            select(peer.principal_id, Conversation.id)
+            .join(mine, mine.conversation_id == Conversation.id)
+            .join(peer, peer.conversation_id == Conversation.id)
+            .where(
+                Conversation.deleted_at.is_(None),
+                Conversation.type == "direct",
+                mine.principal_type == "user",
+                mine.principal_id == user_id,
+                mine.left_at.is_(None),
+                peer.principal_type == "user",
+                peer.principal_id != user_id,
+                peer.left_at.is_(None),
+            )
+        )
+        rows = (await self._session.execute(statement)).all()
+        return {peer_id: conv_id for peer_id, conv_id in rows}
 
     async def flush(self) -> None:
         await self._session.flush()

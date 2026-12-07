@@ -11,9 +11,10 @@ import type {
 import { apiClient } from '../../auth/api';
 import { useAuthStore } from '../../auth/store';
 import { getPlatform } from '../../../shared/platform';
+import { usePresenceStore } from '../presence/presenceStore';
 import { createSyncTransport, createUserScopedCache, toKeyValueStorage } from '../sync/adapters';
 import { createOwnedSyncEngine } from '../sync/engineFactory';
-import { startRuntime, stopRuntime } from './runtimeManager';
+import { startRuntime, stopRuntime, subscribeServerEvents } from './runtimeManager';
 
 export interface OutboxUiHandlers {
   onAck?: (conversationId: string, clientMsgId: string, sent: MessageOut) => void;
@@ -29,6 +30,7 @@ let latestSnapshot: SyncEngineSnapshot | null = null;
 const snapshotListeners = new Set<SnapshotListener>();
 const pendingFileLinks = new Map<string, string>();
 let activeOutboxHandlers: OutboxUiHandlers | null = null;
+let unsubscribePresenceEvents: (() => void) | null = null;
 
 /** 获取或创建当前账号共享的 SyncEngine；账号切换时自动重置旧账号状态。 */
 export function getAppSyncEngine(userId: string): SyncEngine {
@@ -37,6 +39,9 @@ export function getAppSyncEngine(userId: string): SyncEngine {
   }
   if (engineOwnerId !== null && engineOwnerId !== userId) {
     stopRuntime();
+    unsubscribePresenceEvents?.();
+    unsubscribePresenceEvents = null;
+    usePresenceStore.getState().reset();
     pendingFileLinks.clear();
     latestSnapshot = null;
   }
@@ -98,6 +103,20 @@ export function ensureAppSessionRuntime(userId: string): void {
   if (cache === null) return;
   const transport = createSyncTransport();
 
+  if (unsubscribePresenceEvents === null && typeof subscribeServerEvents === 'function') {
+    unsubscribePresenceEvents = subscribeServerEvents((event) => {
+      if (event.type !== 'presence.update') return;
+      const data = event.data as
+        | { user_id?: string; online?: boolean; last_seen_at?: string | null }
+        | undefined;
+      if (typeof data?.user_id !== 'string' || typeof data?.online !== 'boolean') return;
+      usePresenceStore
+        .getState()
+        .applyPresenceUpdate(data.user_id, data.online, data.last_seen_at ?? null);
+    });
+  }
+  void usePresenceStore.getState().refreshPeers();
+
   void startRuntime(userId, {
     engine,
     cache,
@@ -137,6 +156,9 @@ export function ensureAppSessionRuntime(userId: string): void {
 /** 仅在退出登录 / 会话失效时调用：断开长连接并清理账号级内存态。 */
 export function stopAppSessionRuntime(): void {
   stopRuntime();
+  unsubscribePresenceEvents?.();
+  unsubscribePresenceEvents = null;
+  usePresenceStore.getState().reset();
   engineOwnerId = null;
   sharedEngine = null;
   latestSnapshot = null;

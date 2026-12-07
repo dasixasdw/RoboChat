@@ -2957,6 +2957,100 @@
         "title": "NotificationSummaryOut",
         "type": "object"
       },
+      "PeerPresenceListOut": {
+        "description": "当前用户建立过通讯的联系人在线状态列表。",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PeerPresenceOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "online_count": {
+            "title": "Online Count",
+            "type": "integer"
+          },
+          "total_count": {
+            "title": "Total Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "online_count",
+          "total_count"
+        ],
+        "title": "PeerPresenceListOut",
+        "type": "object"
+      },
+      "PeerPresenceOut": {
+        "description": "与当前用户建立过通讯的联系人在线状态（仅含公开字段与在线状态）。",
+        "properties": {
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Url"
+          },
+          "direct_conversation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "若双方已建立单聊，返回该单聊会话 ID 以便一键跳转",
+            "title": "Direct Conversation Id"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "last_seen_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "最近一次在线时间（离线时可展示「最后在线」）",
+            "title": "Last Seen At"
+          },
+          "online": {
+            "title": "Online",
+            "type": "boolean"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "username",
+          "display_name",
+          "online"
+        ],
+        "title": "PeerPresenceOut",
+        "type": "object"
+      },
       "PresenceListOut": {
         "description": "一组用户的在线状态（会话成员列表用）。",
         "properties": {
@@ -3903,7 +3997,7 @@
   "info": {
     "description": "RoboChat 服务端：IM 底座 + Bot/AI 扩展",
     "title": "RoboChat API",
-    "version": "1.1.2"
+    "version": "1.1.3"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -6741,6 +6835,56 @@
         "summary": "未读聚合（会话角标 / 系统通知用）",
         "tags": [
           "notifications"
+        ]
+      }
+    },
+    "/api/v1/presence/peers": {
+      "get": {
+        "operationId": "list_peer_presences_api_v1_presence_peers_get",
+        "parameters": [
+          {
+            "description": "仅返回当前在线的联系人",
+            "in": "query",
+            "name": "online_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "仅返回当前在线的联系人",
+              "title": "Online Only",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeerPresenceListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "查询与自己建立过通讯的联系人在线列表",
+        "tags": [
+          "presence"
         ]
       }
     },

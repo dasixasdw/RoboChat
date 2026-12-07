@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 
-import { alignImageFilename, extensionToFormat, validateImageFile } from './image';
+import {
+  alignImageFilename,
+  extensionToFormat,
+  parseImageDimensionsFromBytes,
+  readImageDimensions,
+  validateImageFile,
+} from './image';
 
 describe('图片校验与格式自动对齐', () => {
   it('识别 .gif 扩展名', () => {
@@ -55,5 +61,42 @@ describe('图片校验与格式自动对齐', () => {
     expect(alignImageFilename('pic.jpeg', 'jpg')).toBe('pic.jpeg');
     expect(alignImageFilename('pic.jpg', 'png')).toBe('pic.png');
     expect(alignImageFilename('clipboard', 'webp')).toBe('clipboard.webp');
+  });
+
+  it('纯二进制头解析 PNG / GIF / JPEG / WebP 尺寸，不依赖 DOM Image 解码', async () => {
+    // PNG 640x480
+    const png = new Uint8Array(24);
+    png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+    new DataView(png.buffer).setUint32(16, 640, false);
+    new DataView(png.buffer).setUint32(20, 480, false);
+    expect(parseImageDimensionsFromBytes(png)).toEqual({ width: 640, height: 480 });
+    expect(await readImageDimensions(new Blob([png], { type: 'image/png' }), png)).toEqual({
+      width: 640,
+      height: 480,
+    });
+
+    // GIF 320x240
+    const gif = new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x40, 0x01, 0xf0, 0x00]);
+    expect(parseImageDimensionsFromBytes(gif)).toEqual({ width: 320, height: 240 });
+
+    // JPEG SOF0 1920x1080 (with APP0 before SOF0)
+    const jpeg = new Uint8Array([
+      0xff, 0xd8,
+      0xff, 0xe0, 0x00, 0x04, 0x00, 0x00,
+      0xff, 0xc0, 0x00, 0x0b, 0x08, 0x04, 0x38, 0x07, 0x80, 0x01, 0x01, 0x11, 0x00,
+      0xff, 0xd9,
+    ]);
+    expect(parseImageDimensionsFromBytes(jpeg)).toEqual({ width: 1920, height: 1080 });
+
+    // WebP VP8X 1280x720 (width-1=1279=0x04ff, height-1=719=0x02cf)
+    const webp = new Uint8Array(30);
+    webp.set([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x58]);
+    webp[24] = 0xff;
+    webp[25] = 0x04;
+    webp[26] = 0x00;
+    webp[27] = 0xcf;
+    webp[28] = 0x02;
+    webp[29] = 0x00;
+    expect(parseImageDimensionsFromBytes(webp)).toEqual({ width: 1280, height: 720 });
   });
 });

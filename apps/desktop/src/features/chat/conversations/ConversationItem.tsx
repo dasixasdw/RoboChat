@@ -6,6 +6,8 @@ export interface ConversationItemProps {
   conversation: ConversationSummary;
   selected: boolean;
   onSelect: (id: string) => void;
+  /** 单聊对方的在线状态（在线 true / 离线 false / 未知 null 或 undefined）。 */
+  peerOnline?: boolean | null;
 }
 
 const EMPTY_TIME_PLACEHOLDER = '—';
@@ -23,7 +25,12 @@ function formatUnread(unread: number): string | null {
 }
 
 /** 单条会话列表项。 */
-export function ConversationItem({ conversation, selected, onSelect }: ConversationItemProps) {
+export function ConversationItem({
+  conversation,
+  selected,
+  onSelect,
+  peerOnline = null,
+}: ConversationItemProps) {
   const unreadLabel = formatUnread(conversation.unread);
   const preview = conversation.last_message_is_mine
     ? `你：${conversation.last_message_preview}`
@@ -55,6 +62,16 @@ export function ConversationItem({ conversation, selected, onSelect }: Conversat
           >
             群
           </span>
+        ) : peerOnline !== null ? (
+          <span
+            title={peerOnline ? '对方在线' : '对方离线'}
+            aria-label={peerOnline ? '对方在线' : '对方离线'}
+            className={`absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2 border-slate-950 ${
+              peerOnline
+                ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]'
+                : 'bg-slate-500/80'
+            }`}
+          />
         ) : null}
       </div>
 

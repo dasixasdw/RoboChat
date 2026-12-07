@@ -150,3 +150,63 @@ async def test_ping_refreshes_ttl(app: Any, client: AsyncClient) -> None:
             f"{API}/users/{bob['user']['id']}/presence", headers=bob["headers"]
         )
         assert record.json()["online"] is True
+
+
+@pytest.mark.integration
+async def test_peer_presence_list_scoped_to_communicated_users(
+    app: Any, client: AsyncClient
+) -> None:
+    alice = await _register(client, "alice")
+    bob = await _register(client, "bob")
+    carol = await _register(client, "carol")
+    stranger = await _register(client, "stranger")
+
+    # 未登录拒绝
+    unauth = await client.get(f"{API}/presence/peers")
+    assert unauth.status_code == 401
+
+    # 无会话时为空列表
+    empty = await client.get(f"{API}/presence/peers", headers=alice["headers"])
+    assert empty.status_code == 200, empty.text
+    assert empty.json() == {"items": [], "online_count": 0, "total_count": 0}
+
+    # alice 与 bob 建单聊，与 carol 建群聊；stranger 与 alice 无交集
+    direct_id = await _direct(client, alice, bob)
+    group_resp = await client.post(
+        f"{API}/conversations",
+        json={"type": "group", "title": "项目群", "member_ids": [carol["user"]["id"]]},
+        headers=alice["headers"],
+    )
+    assert group_resp.status_code == 201, group_resp.text
+
+    # 仅 bob 在线（stranger 也在线但不应出现在 alice 的列表中）
+    async with (
+        WSClient(app, bob["tokens"]["access_token"]),
+        WSClient(app, stranger["tokens"]["access_token"]),
+    ):
+        resp = await client.get(f"{API}/presence/peers", headers=alice["headers"])
+        assert resp.status_code == 200, resp.text
+        data = resp.json()
+        assert data["total_count"] == 2
+        assert data["online_count"] == 1
+        # 在线用户排在前面
+        assert data["items"][0]["user_id"] == bob["user"]["id"]
+        assert data["items"][0]["online"] is True
+        assert data["items"][0]["direct_conversation_id"] == direct_id
+        assert data["items"][1]["user_id"] == carol["user"]["id"]
+        assert data["items"][1]["online"] is False
+        assert data["items"][1]["direct_conversation_id"] is None
+        assert stranger["user"]["id"] not in {item["user_id"] for item in data["items"]}
+        assert alice["user"]["id"] not in {item["user_id"] for item in data["items"]}
+
+        # online_only=true 只返回在线联系人，但保留 total_count / online_count
+        only_online = await client.get(
+            f"{API}/presence/peers",
+            params={"online_only": "true"},
+            headers=alice["headers"],
+        )
+        assert only_online.status_code == 200, only_online.text
+        online_data = only_online.json()
+        assert online_data["online_count"] == 1
+        assert online_data["total_count"] == 2
+        assert [item["user_id"] for item in online_data["items"]] == [bob["user"]["id"]]

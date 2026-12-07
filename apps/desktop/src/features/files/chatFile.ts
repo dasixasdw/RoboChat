@@ -212,7 +212,10 @@ export async function uploadEncryptedImageForChat(
 ): Promise<{ envelopeText: string; payload: ChatImagePayload; cached: boolean }> {
   const validated = await validateImageFile(file);
   const plaintext = new Uint8Array(await file.arrayBuffer());
-  const { width, height } = await readImageDimensions(new Blob([plaintext], { type: validated.mime }));
+  const { width, height } = await readImageDimensions(
+    new Blob([plaintext], { type: validated.mime }),
+    plaintext,
+  );
   const encrypted = await encryptFile(plaintext, { name: validated.filename });
   const uploaded = await deps.uploadFile({
     filename: validated.filename,

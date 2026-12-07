@@ -28,6 +28,10 @@ export type AdminUserListOut = Schemas['AdminUserListOut'];
 export type NetworkConnectionOut = Schemas['NetworkConnectionOut'];
 export type NetworkHostOut = Schemas['NetworkHostOut'];
 export type NetworkServerOut = Schemas['NetworkServerOut'];
+export type PresenceOut = Schemas['PresenceOut'];
+export type PresenceListOut = Schemas['PresenceListOut'];
+export type PeerPresenceOut = Schemas['PeerPresenceOut'];
+export type PeerPresenceListOut = Schemas['PeerPresenceListOut'];
 export type SyncAfterOut = Schemas['SyncAfterOut'];
 export type UsageSummaryOut = Schemas['UsageSummaryOut'];
 export type UsageRecordOut = Schemas['UsageRecordOut'];
@@ -730,6 +734,25 @@ export class ApiClient {
   /** 轮换分享令牌：旧分享地址立即失效，返回新的令牌。 */
   rotateFileShare(fileId: string): Promise<FileShareOut> {
     return this.request<FileShareOut>(`/api/v1/files/${fileId}/share`, { method: 'POST' });
+  }
+
+  // ------------------------------------------------------------ 在线状态（Presence）
+  /** 查询与自己建立过通讯的联系人在线状态列表（按在线优先排序）。 */
+  getPeerPresences(options: { onlineOnly?: boolean } = {}): Promise<PeerPresenceListOut> {
+    const query = options.onlineOnly ? '?online_only=true' : '';
+    return this.request<PeerPresenceListOut>(`/api/v1/presence/peers${query}`, { method: 'GET' });
+  }
+
+  /** 查询单个会话内成员的在线状态。 */
+  getConversationPresence(conversationId: string): Promise<PresenceListOut> {
+    return this.request<PresenceListOut>(`/api/v1/conversations/${conversationId}/presence`, {
+      method: 'GET',
+    });
+  }
+
+  /** 查询单个用户的在线状态（仅限本人或有共同会话的用户）。 */
+  getUserPresence(userId: string): Promise<PresenceOut> {
+    return this.request<PresenceOut>(`/api/v1/users/${userId}/presence`, { method: 'GET' });
   }
 
   // ------------------------------------------------------------ 个人表情包

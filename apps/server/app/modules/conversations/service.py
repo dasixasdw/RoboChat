@@ -372,6 +372,12 @@ class ConversationService:
         """与该用户有共同会话的活跃用户 ID。"""
         return await self._repo.peer_user_ids(user_id)
 
+    async def list_direct_peer_conversations(
+        self, user_id: uuid.UUID
+    ) -> dict[uuid.UUID, uuid.UUID]:
+        """返回当前用户所有活跃单聊的 `{对方 user_id: conversation_id}` 映射。"""
+        return await self._repo.list_direct_peer_conversations(user_id)
+
     async def require_active(self, conversation_id: uuid.UUID) -> Conversation:
         """校验会话存在且未删除（Bot 运行不需要用户成员校验）。"""
         conversation = await self._repo.get_active(conversation_id)
