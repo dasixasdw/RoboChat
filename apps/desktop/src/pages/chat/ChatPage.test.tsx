@@ -83,6 +83,7 @@ vi.mock('../../features/auth/api', () => ({
   },
   fetchMe: (...args: unknown[]) => hoisted.fetchMe(...args),
   logout: (...args: unknown[]) => hoisted.logout(...args),
+  ensureFreshAccessToken: () => Promise.resolve('access-token'),
 }));
 
 vi.mock('../../features/e2ee/messageEncryption', () => ({
