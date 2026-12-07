@@ -29,7 +29,7 @@ import structlog
 
 from app.core.config import Settings
 from app.core.errors import AppError, ErrorCode
-from app.modules.ai.tools import ToolContext
+from app.modules.ai import ToolContext
 from app.modules.extensions.schemas import BotMcpServerSpec, McpProbeOut, McpToolSummaryOut
 
 logger = structlog.get_logger(__name__)

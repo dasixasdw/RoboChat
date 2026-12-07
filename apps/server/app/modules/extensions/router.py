@@ -12,7 +12,7 @@ from fastapi import APIRouter
 from app.api.deps import CurrentUserDep, SettingsDep
 from app.core.config import Settings
 from app.core.errors import AppError, ErrorCode, NotFoundError
-from app.modules.ai.tools import get_default_tool_registry
+from app.modules.ai import get_default_tool_registry
 from app.modules.extensions.loader import ExtensionCatalogSnapshot, get_extension_catalog
 from app.modules.extensions.mcp_client import probe_mcp_server
 from app.modules.extensions.schemas import (
