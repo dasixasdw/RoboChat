@@ -242,7 +242,7 @@ pnpm contracts
 ## 7. 里程碑
 
 > 人日为「一位熟练开发者」估算；AI 辅助实现可压缩编码时间，但**评审与联调**仍需真人投入。
-> 每个模块的可勾选任务清单见 [TODO.md](../TODO.md)，PR 请引用对应任务编号（如 `M1-MSG-2`）。
+> PR 描述请引用对应任务编号（如 `M1-MSG-2`）或关联 Issue。
 
 ### M0 工程底座与契约冻结（✅ 已完成）
 
@@ -257,11 +257,11 @@ pnpm contracts
 | CI 三业务 job + desktop-check | PR 全绿 | ✅ workflow 已提交 |
 | 文档（架构/协议/数据/协作 + ADR） | 与实现同步 | ✅ 见 architecture.md §16 |
 
-### M1 IM 主链路可跑通（🚧 进行中：服务端 / 客户端内核 / E2E 已完成，桌面 UI 待做）
+### M1 IM 主链路可跑通（✅ 已完成）
 
 > 状态：conversations / messages / realtime / sync / 客户端加密（M1-E2EE）已完成并合入 main（服务端 93 tests + E2E smoke + E2EE E2E）；
 > M1-CC 客户端同步内核已完成（24 个 Vitest）；M1-E2E 端到端链路已完成（真实服务端 + WS + 断线重连 + E2EE，CI `e2ee-e2e`）；
-> 仅剩 M1-UI 桌面聊天界面，详见 [TODO.md](../TODO.md)。
+> M1-UI 桌面聊天界面已完成，M1 交付项全部落地。
 
 | 交付物 | 验收标准 |
 | --- | --- |

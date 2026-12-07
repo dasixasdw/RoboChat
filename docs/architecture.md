@@ -1,6 +1,6 @@
 # 总体架构与项目结构
 
-> 文档版本：v1.1 · 适用：RoboChat 首版（桌面客户端 + Python FastAPI 服务端）
+> 文档版本：v1.1.5（2026-12-07） · 适用：RoboChat 首版（桌面客户端 + Python FastAPI 服务端）
 > 关联文档：[实时通信协议](./protocol.md) · [数据模型](./data-model.md) · [协作规范与里程碑](./collaboration.md) · [ADR](./adr/)
 >
 > 实现现状与规划差异见 [§16 当前实现状态](#16-当前实现状态)。
@@ -217,25 +217,28 @@ apps/server/app/
 │   ├── deps.py                 #   鉴权依赖（解析 Bearer token → AuthContext）
 │   └── ws.py                   #   /ws 升级入口：交给 realtime.gateway
 ├── modules/                    # 业务模块（垂直切片，见 §6.3）
-│   │                           #   ✅ M0 已落地：identity / users / conversations(模型) /
-│   │                           #      messages(模型) / realtime(契约+鉴权网关)
 │   ├── identity/               #   注册登录、令牌、登录会话
 │   ├── users/                  #   用户资料 + Principal provider
-│   ├── conversations/          #   会话、成员、角色（M1 补 service/router）
-│   ├── messages/               #   消息模型（M1 补写入/序号/幂等/编辑）
-│   ├── realtime/               #   WS 契约 schemas / protocol / manager / gateway
-│   ├── sync/                   #   增量同步与离线补拉（M1）
-│   ├── presence/               #   在线/输入中（M2）
-│   ├── files/                  #   附件与存储（M3）
-│   ├── bots/                   #   Bot 定义、会话绑定、触发策略（M2）
-│   ├── ai/                     #   Provider 适配、上下文、流式运行、工具调用（M2）
+│   ├── conversations/          #   会话、成员、角色、置顶/免打扰
+│   ├── messages/               #   消息写入、序号、幂等、编辑/撤回、已读
+│   ├── realtime/               #   WS/TCP 契约、连接管理、鉴权网关、投递
+│   ├── sync/                   #   增量同步与离线补拉
+│   ├── presence/               #   在线/输入中
+│   ├── files/                  #   附件、密文缓存与分享（M3）
+│   ├── stickers/               #   图片元数据与个人表情包
+│   ├── bots/                   #   Bot 定义、会话绑定、触发策略
+│   ├── extensions/             #   Bot 扩展目录装载、MCP 客户端
+│   ├── ai/                     #   Provider 适配、上下文、流式运行、工具调用
 │   │   ├── providers/          #     openai_compatible.py / anthropic.py / ollama.py
 │   │   ├── context.py          #     上下文构建（历史窗口 + 摘要 + 后续知识库）
 │   │   ├── runner.py           #     流式编排、取消、超时、partial 定稿
-│   │   └── tools/              #     工具注册表（首版内置工具，后续 MCP）
+│   │   └── tools.py            #     工具注册表（内置工具；MCP 经 extensions 适配）
+│   ├── todos/                  #   会话待办（Bot 工具读写）
 │   ├── usage/                  #   token 计量与配额（M3）
 │   ├── notifications/          #   系统通知/未读聚合（M3）
-│   └── moderation/             #   内容安全钩子（可空实现，M4）
+│   ├── network/                #   网络拓扑快照与连接遥测
+│   ├── audit/                  #   审计日志（best-effort，仅元数据）
+│   └── admin/                  #   root 管理接口（用户/在线/Bot）
 ├── workers/
 │   ├── bot_runner.py           #   Bot/AI 任务消费入口（M2 进程内，M3 独立进程）
 │   └── maintenance.py          #   清理过期令牌/软删数据/统计
@@ -256,19 +259,25 @@ apps/server/app/
 | `core`（含 principals 注册表） | 配置/DB/Redis/事件/错误/安全/队列/存储/主体注册表 | 基础设施 API | — | ✅ M0 |
 | `identity` | 注册登录、刷新令牌、登出、登录会话 | REST + JWT | users | ✅ M0 |
 | `users` | 用户资料、Principal provider | service + REST | core | ✅ M0（搜索/头像上传 M1+） |
-| `conversations` | 会话、成员、角色、置顶/免打扰 | service + REST | core/principals | 🟡 M0 仅模型，M1 补实现 |
-| `messages` | 消息写入、序号、幂等、编辑/撤回、已读 | service + REST | conversations | 🟡 M0 仅模型，M1 补实现 |
+| `conversations` | 会话、成员、角色、置顶/免打扰 | service + REST | core/principals | ✅ M1（M3 补群聊） |
+| `messages` | 消息写入、序号、幂等、编辑/撤回、已读 | service + REST | conversations | ✅ M1 |
 | `realtime` | WS 事件契约、连接注册、鉴权网关、投递 | gateway | conversations, presence | ✅ M1（唯一正式 WS 入口） |
 | `sync` | 增量同步游标、离线补拉 | REST | messages, conversations | ✅ M1（服务端） |
-| `presence` | 在线状态、输入中 | 事件 + 查询 | core | ⬜ M2 |
-| `bots` | Bot CRUD、会话绑定、触发策略、指令 | service + REST | conversations | ⬜ M2 |
-| `ai` | Provider 适配、上下文、流式运行、工具 | service + events | bots, messages, usage | ⬜ M2 |
-| `usage` | token/配额计量 | service | core | ⬜ M3 |
-| `files` | 文件密文缓存、分享令牌、配额 | REST | users | ✅ M3 |
-| `notifications` | 系统通知、未读聚合 | events + REST | conversations | ⬜ M3 |
+| `presence` | 在线状态、输入中 | 事件 + 查询 | core | ✅ M2 |
+| `bots` | Bot CRUD、会话绑定、触发策略、指令 | service + REST | conversations | ✅ M2 |
+| `ai` | Provider 适配、上下文、流式运行、工具 | service + events | bots, messages, usage | ✅ M2 |
+| `extensions` | Bot 本地扩展装载（Plugins / Skills / MCP）、MCP 客户端 | REST + loader / MCP client | ai, bots | ✅ M4-TOOLS |
+| `todos` | 会话待办（Bot 工具读写） | service | conversations | ✅ M4-SUMMARY（服务端） |
+| `usage` | token/配额计量 | service | core | 🚧 M3（管理端跨用户待做） |
+| `files` | 文件密文缓存（单缓存去重）、分享令牌、配额 | REST | users | ✅ M3 / v1.1.5 |
+| `notifications` | 系统通知、未读聚合 | events + REST | conversations | 🚧 M3（托盘角标待做） |
+| `network` | 网络拓扑快照、RTT/吞吐遥测 | REST `/network/overview` | realtime | ✅ M4-VIZ |
+| `audit` | 审计日志（best-effort，仅元数据） | events + service | core | ✅ M3-OPS-2 |
+| `admin` | root 管理接口（用户/在线/Bot） | REST | users, presence, bots | ✅ |
+| `stickers` | 个人表情包 | REST | files | ✅ |
 | `moderation` | 内容安全钩子 | event hook | messages | ⬜ M4 |
 
-> 模块级任务清单、任务编号与验收标准见 [TODO.md](../TODO.md)；状态以本表与 [§16.2](#162-待实现) 为准。
+> 模块状态以本表与 [§16.2](#162-待实现) 为准。
 
 ### 6.3 模块内部标准文件
 
@@ -512,7 +521,7 @@ sequenceDiagram
 | 扩展点 | 接口/位置 | 典型需求 | 新增时需改动 |
 | --- | --- | --- | --- |
 | LLM Provider | `ai/providers/*` + 配置 | 接新模型厂商 | 新增一个 adapter + 配置项，不动主链路 |
-| Tool / 函数调用 | `ai/tools/` 注册表 | 让 Bot 查天气、调内部 API | 注册工具；后续接 MCP 客户端 |
+| Tool / 函数调用 | `ai/tools.py` 注册表 + `extensions/mcp_client.py` | 让 Bot 查天气、调内部 API、接入外部 MCP Server | 内置工具直接注册；MCP 已落地，支持 stdio / streamable_http / sse 三种传输，工具名 `mcp__<server_id 前20字符>__<tool>`（≤64 字符，单轮 run 最多 64 个工具），由 `BOT_MCP_*` 控制开关、白名单与超时 |
 | Bot 触发策略 | `bots/triggers.py` | 群聊 @、关键词、主动回复、定时任务 | 新增策略类，不改消息处理 |
 | 消息类型 | `messages` 的类型注册表（kind + content schema） | 图片、文件、语音、卡片、系统事件 | 注册新 kind；前端加渲染器 |
 | 存储后端 | `core/storage.py` | 本地磁盘 → S3/MinIO → CDN | 换实现，不改业务 |
@@ -555,8 +564,8 @@ flowchart LR
 ### 12.1 可观测性
 
 - 结构化日志：`request_id`（REST）/ `connection_id`（WS）/ `run_id`（AI）贯穿；
-- 关键指标：HTTP 延迟与错误率、WS 连接数/重连率、消息端到端延迟（发送 → 对方收到）、AI 首 token 延迟与总耗时、provider 失败率；
-- 审计：登录、令牌刷新、Bot 配置变更、消息撤回（M3 起入 `audit_logs`）。
+- 关键指标（规划，尚未接入采集/告警）：HTTP 延迟与错误率、WS/TCP 连接数/重连率、消息端到端延迟（发送 → 对方收到）、AI 首 token 延迟与总耗时、provider 失败率；
+- 审计：登录/注册、成员移除/角色变更、消息撤回入 `audit_logs`（best-effort，仅元数据）。
 
 ### 12.2 安全基线
 
@@ -624,7 +633,7 @@ flowchart LR
 | Python 长连接扩展性 | 并发连接与 AI 长任务互相影响 | 按 §11 分级演进；AI 任务走队列，不阻塞 API |
 | 流式回复与消息序号一致性 | 消息乱序/丢字 | 流式不落库不占 seq，定稿一次性入库；断流定稿 partial |
 | 客户端本地库与服务端不一致 | 重复/丢失消息 | `client_msg_id` 幂等 + `after_seq` 补拉 + 服务端为唯一权威 |
-| 事件发布在事务外可能丢失（Bot 不回复） | 功能偶发失效 | 首版接受“可重试”；M3 引入 outbox 表保证至少一次 |
+| 事件发布在事务外可能丢失（Bot 不回复） | 功能偶发失效 | 当前以事件重试 + 有界死信队列缓解；事务性 outbox 仍未引入 |
 | IM + AI 双域范围膨胀 | 交付延期 | 里程碑门禁：M1 前不碰群聊/附件/RAG；§1.3 明确不做清单 |
 | Python 3.14 依赖缺轮子 | 环境装不上 | 固定 3.13，uv 管理；CI 与本地一致 |
 | 多人并行冲突（尤其 contracts） | 合并痛苦 | 契约变更单独 PR + CODEOWNERS 双人评审；目录所有权见 [collaboration.md](./collaboration.md) |
@@ -650,6 +659,13 @@ flowchart LR
 
 ### 16.1 已完成
 
+- **v1.1.5 Bot 扩展（Plugins / Skills / MCP）**：新增 `extensions` 模块，从 `BOT_EXTENSIONS_DIR`
+  （默认 `extensions`）装载 `SKILL.md`、`plugin.json`、`mcp.json`、`mcp/*.json`；MCP 客户端支持 stdio / streamable_http / sse，
+  工具名 `mcp__<server_id 前20字符>__<tool>`（≤64 字符，单轮 run 最多 64 个工具），单个 Server 失败仅记
+  `bot_mcp_server_unavailable` 并跳过；路由前缀 `/api/v1/bots/extensions/*`。
+- **v1.1.5 分层网络拓扑与遥测**：`GET /api/v1/network/overview` 提供主机 → 传输层（TCP/WS）→ 服务端 →
+  联系人四列拓扑及 RTT/吞吐遥测；非管理员仅见自身连接且 `tcp_host` 置空。
+- **v1.1.5 文件单缓存去重**：确定性/收敛加密；同一 owner 的同名同密文复用同一逻辑行，返回 `cached=true`。
 - **工程底座**：Monorepo（pnpm workspace + uv）、根脚本、CI、Docker Compose 开发依赖。
 - **服务端 core**：配置、结构化日志、异步数据库、Redis 降级、领域事件总线、统一错误模型、Principal 注册表、任务队列、存储抽象。
 - **认证与用户**：注册 / 登录 / JWT / refresh token 轮换 / 单端登录 / 登出；用户资料与 Principal provider。
@@ -657,7 +673,7 @@ flowchart LR
 - **M1 服务端（会话/消息）**：conversations / messages 模块、会话内权限矩阵（`core/authz.py`）、会话列表未读聚合、
   消息 `seq` / 幂等 / 分页 / 撤回、领域事件；E2EE 公钥分发（`users.public_key`）与密文信封结构校验。
 - **实验性通信层**：`apps/gateway`（Rust WS 网关；CI 仅编译检查；必须显式 `ROBOCHAT_GATEWAY_EXPERIMENTAL=1`、默认只绑本机、不参与发布/默认部署，正式入口仍是 server `/ws`，见 ADR-0005）。
-- **实时通信**：WS v1 事件契约（20 个事件）、握手鉴权、心跳、连接管理、单实例保护、启动失败日志。
+- **实时通信**：WS v1 事件契约（29 个事件）、握手鉴权、心跳、连接管理、单实例保护、启动失败日志。
 - **契约流水线**：Pydantic → OpenAPI / WS JSON Schema → TypeScript 类型；CI 逐字节校验零漂移。
 - **桌面端**：Tauri 2 + React 19 + TypeScript + Tailwind；登录/注册、聊天占位页、平台适配层、平台无关 WS 客户端内核。
 - **客户端同步内核（M1-CC）**：连接状态机、`sync/state` 基线与游标收敛、乱序缓冲/去重、
@@ -669,10 +685,11 @@ flowchart LR
 
 | 里程碑 | 内容 |
 | --- | --- |
-| M1（剩余） | 桌面聊天界面（M1-UI） |
-| M2 | Bot 管理与会话绑定、OpenAI 兼容 Provider、流式回复 |
-| M3 | 群聊、附件、通知、限流、审计、自动更新 |
-| M4 | RAG 知识库、工具调用/MCP、多 Bot 编排、多端复用 |
+| M3-RELEASE | Tauri 自动更新、公开发布强制代码签名、指标/告警 |
+| M3-NOTIFY | 系统托盘未读角标与点击跳转 |
+| M3-USAGE | 管理端跨用户用量查询（需先引入全局 admin 角色） |
+| M4 | RAG 知识库、多 Bot 编排、多端复用、内容安全钩子 |
+| 工程 | SQLite Alembic 迁移 CI |
 
 ### 16.3 规划调整记录（设计演进）
 

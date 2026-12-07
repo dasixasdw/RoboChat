@@ -219,6 +219,20 @@ pnpm db:migrate
 pnpm dev:server
 ```
 
+**Bot 扩展目录**：`BOT_EXTENSIONS_DIR` 默认 `extensions`（相对服务进程 cwd，即 `apps/server/extensions`；
+目录不存在也不报错），结构约定：
+
+```text
+extensions/
+├── skills/<name>/SKILL.md
+├── mcp.json
+├── mcp/*.json
+└── plugins/<dir>/plugin.json
+```
+
+修改目录内容后不会自动生效（**无文件监听**）：在桌面端 Bot 编辑页点「刷新服务端目录」，
+或调用 `POST /api/v1/bots/extensions/reload`。
+
 ---
 
 ## 2. 方案 B：GitHub Actions 出包 + 发布 Releases（无需本地 Rust）
@@ -439,13 +453,15 @@ pnpm build:desktop
 
 ## 5. 版本号与发布检查清单
 
-改动版本时需要同步 5 处（后续可脚本化）：
+改动版本时需要同步 6 个版本文件（+ tag；后续可脚本化；v1.1.5 起根 `package.json` 也随发布更新）：
 
-1. `apps/desktop/src-tauri/tauri.conf.json` → `version`
+1. 根 `package.json` → `version`
 2. `apps/desktop/package.json` → `version`
-3. `apps/server/pyproject.toml` → `version`
-4. `apps/server/app/core/config.py` → `app_version`
-5. `apps/desktop/src-tauri/Cargo.toml` → `[package] version`
+3. `apps/desktop/src-tauri/tauri.conf.json` → `version`
+4. `apps/desktop/src-tauri/Cargo.toml` → `[package] version`（`Cargo.lock` 随之更新）
+5. `apps/server/pyproject.toml` → `version`
+6. `apps/server/app/core/config.py` → `app_version`
+7. tag 名（如 `v1.1.5`，与服务端 `/healthz` 返回的 `version` 保持一致）
 
 发布前：
 
@@ -485,6 +501,7 @@ powershell -ExecutionPolicy Bypass -File scripts/build-desktop.ps1
 | 签名后 `Get-AuthenticodeSignature` 仍为 `NotSigned` | 打包器 patch 了主程序 | 使用 v0.1.3+ 构建脚本（会自动补签）；或手动跑 `scripts/sign-windows.ps1 -Thumbprint <SHA1>` |
 | 自签名构建后其他电脑仍提示"未知发布者" | 自签名证书未被其他机器信任 | 正式分发必须购买 CA 代码签名证书（OV/EV/Azure Trusted Signing） |
 | MSI 打包报 WiX/ICE 错误 | 运行环境无 Windows Installer 服务（容器/受限环境） | 用 NSIS（`-Bundles nsis`）或改用 CI 构建 MSI |
+| 服务端扩展不生效 / 目录"不存在" | `BOT_EXTENSIONS_DIR` 指向的目录未创建（默认 `apps/server/extensions`） | 目录不存在**不报错**，`catalog` 返回 `directory_exists=false`；按 §1.4 创建目录放入扩展，再点「刷新服务端目录」 |
 
 ---
 

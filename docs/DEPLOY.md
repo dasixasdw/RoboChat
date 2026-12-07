@@ -94,6 +94,40 @@ grep -E '^(POSTGRES_PASSWORD|JWT_SECRET|AI_RUN_ENCRYPTION_KEY)=' deploy/.env.pro
 - `deploy/.env.prod` 已被 `.gitignore` 忽略，不要提交、不要丢；丢失会导致所有人重新登录。
 - 数据库密码只允许字母数字（脚本已处理），避免 `@ : /` 破坏 `DATABASE_URL`。
 
+**Bot 扩展目录（v1.1.5，可选）**：服务端从 `BOT_EXTENSIONS_DIR` 扫描本地 Skills / Plugins / MCP，
+未设置时按下列默认值运行：
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `BOT_EXTENSIONS_DIR` | `/data/extensions` | 扩展根目录（`skills/`、`plugins/`、`mcp.json`、`mcp/`） |
+| `BOT_MCP_STDIO_ENABLED` | `true` | 允许执行本地 stdio MCP 子进程 |
+| `BOT_MCP_ALLOW_USER_STDIO` | `false` | 允许普通用户提交自定义 stdio 命令；生产保持 `false` |
+| `BOT_MCP_STDIO_ALLOWLIST` | `npx,uvx,uv,node,python,python3,mcp-server` | 可执行文件白名单（逗号分隔，仅校验 basename） |
+| `BOT_MCP_MAX_TIMEOUT_SECONDS` | `30` | 单次 MCP 握手/列表/调用超时上限（秒，≤120） |
+| `BOT_MCP_ALLOW_PRIVATE_URLS` | `true` | HTTP/SSE MCP 是否允许访问本机/内网地址 |
+
+`compose.prod.yml` 直接透传 `BOT_EXTENSIONS_DIR` / `BOT_MCP_STDIO_ENABLED` / `BOT_MCP_ALLOW_USER_STDIO`；
+`BOT_MCP_STDIO_ALLOWLIST` / `BOT_MCP_MAX_TIMEOUT_SECONDS` / `BOT_MCP_ALLOW_PRIVATE_URLS` 未设置时取代码默认值
+（即表中默认值），需要修改时在 compose 的 `server.environment` 中显式加一行（或用 `docker-compose.override.yml` 覆盖）。
+
+`/data/extensions` 落在持久卷 `robochat_files_prod`（容器内 `/data`，实际卷名
+`robochat-prod_robochat_files_prod`）上：需先把 `skills/`、`plugins/`、`mcp.json` 放进卷里
+（只放在宿主机目录无效）。首次 `up -d` 建卷后可用一次性容器拷入（`/srv/robochat/extensions`
+为宿主机扩展目录示例）：
+
+```bash
+docker run --rm -u 10001:10001 \
+  -v robochat-prod_robochat_files_prod:/data \
+  -v /srv/robochat/extensions:/src:ro \
+  alpine sh -c 'mkdir -p /data/extensions && cp -a /src/. /data/extensions/'
+```
+
+- stdio MCP 需要容器内存在对应可执行文件（默认镜像为 `python:3.13-slim`，自带 `python`/`uv`/`uvx`，
+  `node`/`npx` 需自行构建镜像）；生产建议保持 `BOT_MCP_ALLOW_USER_STDIO=false`，只用服务端目录里的可信扩展。
+- 公网部署建议 `BOT_MCP_ALLOW_PRIVATE_URLS=false`，避免 MCP 探测访问内网。
+- 改完扩展文件后，在桌面端 Bot 编辑页点「刷新服务端目录」或调用
+  `POST /api/v1/bots/extensions/reload`（**无文件监听**，不会自动生效）。
+
 ## 4. 构建并启动
 
 ### 国内构建加速（可选）
@@ -101,10 +135,14 @@ grep -E '^(POSTGRES_PASSWORD|JWT_SECRET|AI_RUN_ENCRYPTION_KEY)=' deploy/.env.pro
 若服务器访问 `pypi.org` 慢，在 `deploy/.env.prod` 增加：
 
 ```bash
+PIP_INDEX_URL=https://mirrors.cloud.tencent.com/pypi/simple
 UV_INDEX_URL=https://mirrors.cloud.tencent.com/pypi/simple
 ```
 
-`compose.prod.yml` 会把该值作为 build arg 传给 `Dockerfile.server`，依赖通过镜像源安装（仍按 `uv.lock` 的 hash 校验）。不设置时默认走官方 PyPI，CI/海外构建不受影响。
+- `PIP_INDEX_URL`：镜像内 `pip install uv==0.12.12` 这一步（不设置会卡在 pypi.org 反复重试）；
+- `UV_INDEX_URL`：`uv pip install` 安装服务端依赖（仍按 `uv.lock` 的 hash 校验）。
+
+两者都由 `compose.prod.yml` 作为 build args 传给 `Dockerfile.server`；不设置时默认走官方 PyPI，CI/海外构建不受影响。
 
 
 
@@ -127,12 +165,37 @@ docker compose -f deploy/compose.prod.yml --env-file deploy/.env.prod \
 
 ```bash
 curl -fsS http://127.0.0.1:8000/healthz
-# {"status":"ok","name":"RoboChat","version":"1.0.0","environment":"prod"}
+# {"status":"ok","name":"RoboChat","version":"1.1.5","environment":"prod"}
 docker compose -f deploy/compose.prod.yml logs -f server
 ```
 
 > 默认 `BIND_ADDR=127.0.0.1`：8000 只监听回环，公网无法直接访问。
 > 不要在 `.env.prod` 里设置 `BIND_ADDR=0.0.0.0`，应当通过下面的反代暴露。
+
+### 从零重建（彻底清理，⚠️ 不可恢复）
+
+删除全部容器、网络、具名卷（Postgres / Redis / 文件与扩展目录）、本地镜像与构建缓存，再从零构建：
+
+```bash
+cd /srv/robochat
+sudo bash scripts/server-redeploy.sh          # 交互确认；加 --yes 跳过
+# 项目不在 /srv/robochat 时：PROJECT_DIR=/opt/robochat sudo bash scripts/server-redeploy.sh
+```
+
+脚本执行顺序：**清理 → `--no-cache` 构建 → 起 postgres/redis 并等 healthy → `alembic upgrade head` →
+起 server/tcp-tls → healthz 校验 → 打印新的 root 初始密码**。它不会删 `deploy/.env.prod` 与 `deploy/tls/`。
+
+手工执行时注意两点：
+
+1. **迁移前必须先把 postgres 起起来**，否则一次性迁移容器里解析不到 `postgres` 主机名，
+   会报 `Temporary failure in name resolution`：
+   ```bash
+   docker compose -f deploy/compose.prod.yml --env-file deploy/.env.prod up -d postgres redis
+   docker compose -f deploy/compose.prod.yml --env-file deploy/.env.prod \
+     run --rm --no-deps --entrypoint alembic server upgrade head
+   ```
+2. 卷被删后 `/data` 里的 `extensions/` 也一并消失，需要重新放入并调用
+   `POST /api/v1/bots/extensions/reload`。
 
 ## 5. 配置 HTTPS 反代（Caddy）
 
@@ -231,6 +294,9 @@ curl -fsS https://<你的域名>/healthz
 
 > 不要先 `up -d` 再迁移：新代码如果依赖新列，可能启动失败。
 > 只有迁移是向后兼容的（加可空列、加表）时才适合这种顺序；破坏性变更请安排维护窗口。
+>
+> v1.1.5 的 Bot 扩展变量（`BOT_EXTENSIONS_DIR` / `BOT_MCP_*`）全部**可选**，不配置即旧行为；
+> 但要启用扩展仍需显式挂载扩展目录（见 §3「Bot 扩展目录」）。
 
 ### 8.2 服务端源码部署（已取消流水线镜像）
 
@@ -316,6 +382,9 @@ root 登录后可访问：
   IP 限流（Caddy 插件 / Nginx `limit_req`）并接入日志采集。
 - E2EE：消息/文件是密文，服务端无法检索内容；但**元数据**（谁何时给谁发消息、文件名/大小）
   仍是明文，合规评估时需注意。
+- Bot 扩展：stdio MCP 子进程继承服务端环境变量，`JWT_SECRET` / `BOT_MASTER_KEY` /
+  `AI_PROVIDER_API_KEY` 等敏感值对受信扩展进程可见；只启用可信扩展，并保持
+  `BOT_MCP_ALLOW_USER_STDIO=false`。
 
 ## 11. 附：Nginx 反代示例
 

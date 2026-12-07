@@ -37,7 +37,26 @@ AI_FIRST_TOKEN_TIMEOUT_SECONDS=30
 AI_STREAM_IDLE_TIMEOUT_SECONDS=30
 AI_RUN_MAX_ATTEMPTS=3
 AI_WORKER_ENABLED=true
+BOT_EXTENSIONS_DIR=extensions
+BOT_MCP_STDIO_ENABLED=true
+BOT_MCP_ALLOW_USER_STDIO=false
+BOT_MCP_STDIO_ALLOWLIST=npx,uvx,uv,node,python,python3,mcp-server
+BOT_MCP_MAX_TIMEOUT_SECONDS=30
+BOT_MCP_ALLOW_PRIVATE_URLS=true
 ```
+
+Bot 扩展（Plugins / Skills / MCP）相关配置：
+
+| 变量 | 默认值 | 语义 |
+| --- | --- | --- |
+| `BOT_EXTENSIONS_DIR` | `extensions` | 服务端扩展根目录（含 `skills/`、`plugins/`、`mcp.json`、`mcp/`），相对服务进程 cwd |
+| `BOT_MCP_STDIO_ENABLED` | `true` | 是否允许 stdio MCP 子进程 |
+| `BOT_MCP_ALLOW_USER_STDIO` | `false` | 普通用户能否提交自定义 stdio 命令；超管与服务端目录配置始终允许 |
+| `BOT_MCP_STDIO_ALLOWLIST` | `npx,uvx,uv,node,python,python3,mcp-server` | 允许的 stdio 可执行文件 basename 白名单，支持逗号分隔或 JSON 数组 |
+| `BOT_MCP_MAX_TIMEOUT_SECONDS` | `30` | 单次 MCP 握手 / 列表 / 调用的超时上限（≤120 秒） |
+| `BOT_MCP_ALLOW_PRIVATE_URLS` | `true` | 是否允许 HTTP/SSE MCP 访问本机 / 内网；自托管默认允许，公网部署建议关闭 |
+
+详见下文「Bot 扩展（Plugins / Skills / MCP）」。
 
 `AI_API_BASE_URL` 指向服务商根地址，RoboChat 会请求：
 
@@ -156,9 +175,15 @@ data: [DONE]
 { "role": "tool", "content": "{\"iso\":\"2026-12-06T12:00:00+00:00\"}", "tool_call_id": "call_abc" }
 ```
 
-内置工具见 `GET /api/v1/ai/tools`：`get_current_time`、`calculator`、`echo`。
+内置工具见 `GET /api/v1/ai/tools`，共 **7 个**：`get_current_time`、`calculator`、`echo`、
+`get_conversation_history`、`create_todo`、`get_pending_todos`、`complete_todo`
+（以 `apps/server/app/modules/ai/tools.py` 为准）。会话历史与待办工具在 Bot 运行中
+由 Worker 固定到当前会话，模型无法通过参数读取其它会话。
 后续服务器后台 / Bot 层可通过 `app.modules.ai.tools.ToolRegistry` 注册新工具；
 Provider、Worker 与工具调用循环无需改动。
+
+工具循环最多 `AI_TOOL_MAX_ROUNDS`（默认 8）轮；模型调用了本次请求未声明的工具时
+返回 400 `TOOL_NOT_FOUND`，超过轮数上限则以 502 `TOOL_LOOP_LIMIT` 终止。
 
 安全边界：请求中声明的每个工具都必须已经注册在服务端 `ToolRegistry`，且模型只能调用
 本次请求显式声明的工具。执行参数校验时使用服务端注册表里的规范 JSON Schema，
@@ -390,6 +415,147 @@ class BotCryptoPort(Protocol):
   **没有**完成定稿时发出，收到即表示客户端（或 M2-BOT）必须自行加密定稿；
 - `ai.finalized`：新增 `sender_type` / `sender_id` / `sender_display_name`，
   客户端据此渲染「Bot 发的消息」而不是「系统消息」。
+
+## Bot 扩展（Plugins / Skills / MCP）
+
+v1.1.5 起，Bot 除内置工具外还可挂载三类本地扩展，全部保存在现有 `Bot.params` 中，
+**不新增表、不改变 Bot / AI Run 协议**：
+
+- **Skills**：一段注入系统提示词的 Markdown 指令（`SKILL.md`）；
+- **Plugins**：把 Skills、MCP Server 与附加提示词打包在一起的目录；
+- **MCP Servers**：通过 Model Context Protocol 暴露的外部工具（stdio / Streamable HTTP / SSE）。
+
+来源分两类：服务端目录（`server_*` 字段，管理员维护、始终可信）与客户端本地导入
+（`local_*` 字段，随 Bot 配置保存）。
+
+### 服务端目录约定
+
+`BOT_EXTENSIONS_DIR` 默认 `extensions/`，相对服务进程 cwd 解析；目录不存在不报错，
+`GET /api/v1/bots/extensions/catalog` 返回 `directory_exists=false`。
+
+```text
+<BOT_EXTENSIONS_DIR>/
+├── skills/<name>/SKILL.md      # 也支持 skills/*.md
+├── mcp.json                    # 独立 MCP 配置
+├── mcp/*.json                  # 按文件拆分 MCP 配置
+└── plugins/<dir>/plugin.json   # 同目录可带 skills/ 与 mcp.json
+```
+
+扫描结果在进程内缓存，**没有文件监听**；新增或修改文件后需调用
+`POST /api/v1/bots/extensions/reload`（或重启进程）才会生效。
+
+### `SKILL.md`
+
+标准 YAML frontmatter + Markdown 正文：
+
+```markdown
+---
+name: Code Review
+id: code-review
+description: 按团队规范审查代码
+tags: [review, quality]
+---
+
+审查时先看边界条件，再检查错误处理与测试覆盖。
+```
+
+- frontmatter 支持 `name` / `id` / `description` / `tags`（或 `triggers`，两者等价）；
+- `id` 缺省时由 `name` 或目录名 / 文件名归一化生成，非法字符替换为 `-`；
+- 正文（Markdown）上限 **16,000 字符**，超出部分截断；
+- `description` 缺省时取正文第一行非空文本。
+
+### `plugin.json`
+
+```json
+{
+  "id": "team-tools",
+  "name": "团队工具包",
+  "version": "1.0.0",
+  "description": "团队内部约定的提示词与工具",
+  "prompt_append": "回答时优先引用团队规范。",
+  "recommended_tools": ["get_conversation_history"],
+  "skills": [],
+  "mcp_servers": []
+}
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `id` / `name` / `version` | 插件标识、展示名与版本号 |
+| `description` | 插件简介（≤512 字符） |
+| `prompt_append` | 追加到系统提示词的说明（≤8,000 字符） |
+| `skills` | 内联 Skill 列表；同目录 `skills/` 也会被扫描 |
+| `mcp_servers` | 内联 MCP Server 列表（兼容 `mcpServers`）；同目录 `mcp.json` 也会被扫描 |
+| `recommended_tools` | 推荐一并开启的内置工具名（兼容 `tools`） |
+
+### `mcp.json`
+
+兼容四种写法：`{"mcpServers": {...}}` 映射、`{"servers": [...]}` 数组、根节点数组，
+以及带 `url` / `command` 的单对象。`transport`（兼容 `type`）取
+`stdio` / `streamable_http` / `sse`，字段：
+
+| 字段 | 适用传输 | 说明 |
+| --- | --- | --- |
+| `url` / `headers` | `streamable_http` / `sse` | 端点地址与附加请求头 |
+| `command` / `args` / `env` / `cwd` | `stdio` | 可执行命令、参数、额外环境变量与工作目录 |
+| `timeout_seconds` | 全部 | 单次调用超时，默认 15，范围 1–60，且不超过 `BOT_MCP_MAX_TIMEOUT_SECONDS` |
+| `allowed_tools` | 全部 | 暴露给模型的工具名白名单（缺省为全部） |
+
+### Bot 挂载
+
+扩展挂载存在 `Bot.params["extensions"]`（JSONB），共六个字段：
+
+| 字段 | 来源 | 上限 |
+| --- | --- | --- |
+| `server_plugins` | 服务端目录 Plugin ID | 32 |
+| `server_skills` | 服务端目录 Skill ID | 64 |
+| `server_mcp_servers` | 服务端目录 MCP Server ID | 32 |
+| `local_plugins` | 客户端导入的插件包 | 16 |
+| `local_skills` | 客户端导入的 Skills | 32 |
+| `local_mcp_servers` | 客户端导入的 MCP Servers | 16 |
+
+创建 / 更新 Bot 时由 `BotService._normalize_params` 按 `BotExtensionsConfig` 校验，
+非法配置返回 422；只写 JSONB，无表结构变更。
+
+### HTTP 接口
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/api/v1/bots/extensions/catalog` | 服务端目录快照 + 内置工具目录 + 当前用户 stdio 权限 |
+| `POST` | `/api/v1/bots/extensions/reload` | 强制重扫服务端扩展目录，返回最新快照 |
+| `POST` | `/api/v1/bots/extensions/mcp/probe` | 探测单个 MCP Server；请求体传 `server_id`（服务端目录）或内联 `server` |
+
+`probe` 即使连接或握手失败也返回 200，用 `ok=false` 与 `error` 表达失败；
+只有 `server_id` 不存在返回 404，两者都不传返回 422。
+
+### 运行期行为
+
+每次 AI Run 开始时（`app/modules/ai/worker.py`）：
+
+1. 读取 `Bot.params["extensions"]`，与服务端目录快照合并解析；
+2. 启用的 Skills / Plugin 指令按顺序拼成附录并入 system prompt：附录本身上限
+   **18,000 字符**，与既有 system prompt 合并后整体上限 **32,000 字符**；
+3. Plugin 的 `recommended_tools` 并入本次运行的工具白名单；
+4. 为每个 MCP Server 建立独立会话（`McpClientSession`），run 结束时统一关闭，
+   **没有跨 run 复用**；
+5. MCP 工具以 `mcp__<server>__<tool>` 命名注册，长度 ≤64 字符；单轮最多
+   **64 个工具**（内置 + MCP）；
+6. 有 MCP 工具时运行走**非流式** tool-run（`stream=false`），最终文本仍按 Bot 流程定稿；
+7. 单个 Server 连接或列工具失败只记录告警并跳过，不影响其它 Server 与内置工具。
+
+### 安全边界与已知限制
+
+- stdio **不经过 shell**（`create_subprocess_exec`），命令只允许白名单内的可执行文件
+  basename，命令与 `cwd` 均禁止 `..`，并拒绝 `;`、`|`、`&`、`$`、反引号等字符；
+- 普通用户提交自定义 stdio 默认禁用（`BOT_MCP_ALLOW_USER_STDIO=false`）；超管与
+  服务端目录配置始终允许，可用 `BOT_MCP_STDIO_ENABLED=false` 整体关闭；
+- HTTP/SSE 默认允许访问本机 / 内网（`BOT_MCP_ALLOW_PRIVATE_URLS=true`），自托管方便，
+  但公网部署存在 SSRF 面，建议关闭；
+- 没有并发上限：同一 Bot 的多个 run 会各自拉起 MCP 会话 / 子进程，需自行控制调用频率；
+- 目录扫描无文件监听，修改后需 `/reload`（或重启进程）；`/reload` 与 `/probe`
+  只要求登录，**任意登录用户都可调用**（会触发扫描或对外连接，部署时注意）；
+- stdio 子进程继承服务端环境变量（再叠加 `env`），不要把敏感配置暴露给不可信的
+  MCP 命令。
 
 ## Worker
 

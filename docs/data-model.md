@@ -156,13 +156,19 @@ erDiagram
 | `provider` | varchar(32) | NOT NULL | `openai_compatible` / `anthropic` / `ollama` |
 | `model` | varchar(128) | NOT NULL | 模型名 |
 | `system_prompt` | text | NULL | |
-| `params` | jsonb | NOT NULL default '{}' | temperature、max_tokens 等 |
+| `params` | jsonb | NOT NULL default '{}' | temperature、max_tokens 等；`extensions` 存 Bot 扩展挂载（Plugins / Skills / MCP） |
 | `tools` | jsonb | NOT NULL default '[]' | 启用的工具名列表（M4） |
 | `visibility` | varchar(16) | NOT NULL default 'private' | `private` / `public`（M4） |
 | `created_at` / `updated_at` | timestamptz | NOT NULL | |
 | `deleted_at` | timestamptz | NULL | 软删 |
 
 索引：`(owner_id)`、`(visibility)`。
+
+> `params["extensions"]` 保存 Bot 扩展挂载：`server_plugins` / `server_skills` /
+> `server_mcp_servers`（上限 32 / 64 / 32）与 `local_plugins` / `local_skills` /
+> `local_mcp_servers`（上限 16 / 32 / 16）。创建 / 更新时由
+> `BotService._normalize_params` 按 `BotExtensionsConfig` 校验，非法返回 422；
+> 仅是 JSONB 内容，**无表结构变更**（详见 [AI API 接入](./AI.md) 的「Bot 扩展」）。
 
 > Bot 与会话的绑定关系不建独立表，复用 `conversation_members`（`principal_type='bot'`），绑定行为配置放 `metadata`。好处：成员校验、粉丝投递、@ 提及全部复用一套逻辑。
 
@@ -191,36 +197,55 @@ erDiagram
 
 服务端只保存**客户端加密后的密文**：正文不透明，密钥只在客户端与分享地址片段里。
 物理对象按密文 `sha256` 内容寻址（`storage_key = objects/ab/cd/<sha256>`），
-同一份密文只落盘一次（缓存命中），删除时按引用计数回收。
+同一份密文只落盘一次（缓存命中），删除时先软删逻辑行，确认同一 `storage_key`
+已无活跃行后才回收物理对象。
 
 | 列 | 类型 | 约束 | 说明 |
 | --- | --- | --- | --- |
 | `id` | uuid | PK | 文件 ID |
 | `owner_id` | uuid | FK users(id) ON DELETE CASCADE | 上传者（配额按人记账） |
+| `conversation_id` | uuid | NULL, FK conversations(id) ON DELETE SET NULL | 所属会话（会话内文件；独立传输为 NULL） |
+| `message_id` | uuid | NULL, FK messages(id) ON DELETE SET NULL | 关联消息（发送成功后可回填） |
 | `filename` | varchar(255) | NOT NULL | 原始文件名（明文元数据，仅展示用） |
 | `content_type` | varchar(128) | NOT NULL | 客户端声明的原始 MIME（明文元数据） |
 | `size` | bigint | NOT NULL | **密文**字节数（不是明文大小） |
+| `image_width` / `image_height` | int | NULL | 图片宽高（仅图片文件填写，服务端不接触明文像素） |
+| `image_format` | varchar(16) | NULL | 图片格式（`jpg` / `jpeg` / `png` / `gif` / `webp`） |
 | `ciphertext_sha256` | varchar(64) | NOT NULL, 索引 | 密文摘要：内容寻址 + 下载完整性校验 |
 | `storage_key` | varchar(255) | NOT NULL, 索引 | 物理对象键 |
 | `share_token_hash` | varchar(64) | NOT NULL, UNIQUE | 分享能力令牌的 sha256（明文只在创建/轮换时返回） |
-| `created_at` | timestamptz | NOT NULL | |
+| `created_at` | timestamptz | NOT NULL default now() | |
 | `expires_at` | timestamptz | NULL | 缓存到期（`FILES_RETENTION_DAYS=0` 时不过期） |
-| `deleted_at` | timestamptz | NULL | 软删；引用数为 0 时删除物理对象 |
+| `deleted_at` | timestamptz | NULL | 软删；同 `storage_key` 活跃行为 0 时删除物理对象 |
 
-索引：`(owner_id, created_at)`、`(storage_key)`、`(ciphertext_sha256)`、`UNIQUE(share_token_hash)`。
+索引：`(owner_id, created_at)`、`(storage_key)`、`(ciphertext_sha256)`、
+`(conversation_id, created_at)`、`(message_id)`、`UNIQUE(share_token_hash)`。
 
 > 与早期设计的差异：最初计划 `attachments`（绑定 `message_id`，上传后回填）。
-> M3 先落地**独立文件传输**（`/files` + 分享地址），消息附件在 M1-UI/群聊接入时
-> 再补 `message_id` 列与关联表，密文缓存与配额模型可直接复用。
+> M3 先落地**独立文件传输**（`/files` + 分享地址）；后续 M3-FILES-CHAT 已给 `files`
+> 补上 `conversation_id` / `message_id`（`POST /files/{file_id}/link` 回填），会话内
+> 文件直接复用同一张表，未再建独立附件表。
 
-### 3.10 M3/M4 预留表（首版不建，列表备查）
+**单缓存去重（v1.1.5）**
 
-| 表 | 用途 | 里程碑 |
+- 物理对象按**密文** sha256 唯一（`objects/ab/cd/<sha256>`），跨用户共享同一份缓存；
+- 逻辑行复用条件：同 `owner_id` + 同 `filename` + 同 `ciphertext_sha256` +
+  `conversation_id IS NULL` + 未软删，且物理对象仍在缓存中；命中时返回原行、
+  HTTP **201**（`cached=true`）、`share_token=""`（服务端不重新签发分享令牌）；
+- 没有引用计数列：软删后按 `storage_key` 查询活跃行，活跃行为 0 才删除物理对象；
+  配额按逻辑行 `size` 累计（不是物理对象字节数），因此复用命中不增加配额；
+- 去重键没有数据库唯一约束，仅由应用层保证；SQLite 下 `FOR UPDATE` 退化为无锁，
+  并发首次上传（两个请求同时未命中）可能各写一行，物理对象仍只有一份；
+- 聊天内文件（`conversation_id` 非空）不参与行复用，每次上传都新建逻辑行。
+
+### 3.10 M3/M4 后续表（已落地 / 仍预留）
+
+| 表 | 用途 | 状态 |
 | --- | --- | --- |
-| `audit_logs` | 登录/Bot 配置/撤回等审计 | M3 |
-| `usage_ledger` | token/费用流水，支撑配额 | M3 |
-| `notifications` | 系统通知、未读聚合 | M3 |
-| `knowledge_bases` / `documents` / `chunks` | RAG 知识库 | M4 |
+| `audit_logs` | 登录、成员变更、撤回等审计（只记元数据） | **已实现**（M3-OPS-2，迁移 `20261205_1200_audit_logs`） |
+| `usage_records` | token 用量流水，支撑月度配额与用量统计 | **已实现**（M3-USAGE，迁移 `20261203_1600_add_usage_records`；原设计名 `usage_ledger`） |
+| `notifications` | 系统通知、未读聚合 | 表仍预留：未读聚合接口已实现，直接由会话列表实时聚合，无需建表 |
+| `knowledge_bases` / `documents` / `chunks` | RAG 知识库 | 仍预留（M4） |
 
 ---
 
@@ -348,6 +373,13 @@ KEM.encapsulate(对方公钥) → HKDF-SHA256 → KEK → AES-256-GCM 包裹 DEK
    私钥只存在客户端本地安全存储（Tauri：Windows DPAPI；Web：WebCrypto 加密仓库，见
    `docs/architecture.md` §12.4），**永不提交**；
 5. **代价**：服务端无法做内容检索/敏感词过滤/服务端搜索，这些能力只能下沉到客户端。
+
+文件加密（§3.9）另走**确定性 / 收敛加密**：客户端用 HKDF-SHA256 派生 AES-256-GCM 的
+key 与 IV（IKM 为 `SHA-256(明文)`，key / IV 各自使用固定 salt，info 为文件 AAD
+`botchat.file.v1:<filename>`），使**同一明文 + 同一文件名**产生相同密文与 sha256，
+服务端才能按密文去重。代价是削弱对已知明文的不可区分性：相同内容可被识别，
+低熵文件（证件照、固定模板等）可被离线猜测确认。该能力与消息 E2EE（每条消息随机
+DEK、按接收者封装）是两条独立的加密线。
 
 > 兼容性：老数据里若存在明文 content，客户端解密会失败；迁移期内前端应把
 > content.text 视为降级展示或直接忽略。本仓库尚无生产数据，故未做双写过渡。
