@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { stopAppSessionRuntime } from '../../features/chat/connection/appSessionRuntime';
 import { ChatPage } from './ChatPage';
 
 const CACHE_KEY = 'botchat.client-core.v1.u1';
@@ -95,6 +96,7 @@ vi.mock('../../features/e2ee/e2eeManager', () => ({
 }));
 
 beforeEach(() => {
+  stopAppSessionRuntime();
   hoisted.storageMap.clear();
   hoisted.throwOnGet = false;
   hoisted.currentUserId = 'u1';

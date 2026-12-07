@@ -72,22 +72,22 @@ export function ThemePage() {
     bubbleReceived === DEFAULT_BUBBLE_RECEIVED;
 
   return (
-    <div className="rc-page flex h-full flex-col overflow-y-auto app-background">
-      <header className="qlf-topbar sticky top-0 z-20 flex items-center justify-between px-6 py-4">
+    <div className="rc-page flex h-full flex-col overflow-y-auto bg-transparent">
+      <header className="rc-topbar sticky top-0 z-20 flex items-center justify-between px-6 py-4">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="qlf-tag text-cyan-300">APPEARANCE // THEME</span>
+          <div className="flex items-center gap-2.5">
             <h1 className="text-base font-semibold text-slate-100">主题设置</h1>
+            <span className="rc-pill text-[10px] text-sky-300">外观与色彩</span>
           </div>
-          <p className="mt-0.5 text-xs text-slate-400">自定义量化线场背景色与收发消息气泡色彩</p>
+          <p className="mt-0.5 text-xs text-slate-400">自定义流动极光背景色与收发消息气泡色彩</p>
         </div>
-        <Link to="/profile" className="text-xs text-cyan-300 transition hover:text-cyan-200">
+        <Link to="/profile" className="rc-pill text-xs text-sky-300 transition hover:border-sky-400/50 hover:text-sky-200">
           返回个人主页
         </Link>
       </header>
 
       <div className="mx-auto flex w-full max-w-2xl flex-1 items-start justify-center p-6">
-        <div className="rc-card qlf-corners w-full rounded-2xl p-6 backdrop-blur">
+        <div className="rc-card w-full rounded-3xl p-7">
 
         <div className="space-y-6">
           <ColorField label="应用背景色" value={appBackground} onChange={setAppBackground} />

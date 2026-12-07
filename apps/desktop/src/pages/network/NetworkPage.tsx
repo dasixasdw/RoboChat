@@ -133,12 +133,12 @@ export function NetworkPage({
   );
 
   return (
-    <div className="rc-page flex h-full flex-col overflow-y-auto app-background">
-      <header className="qlf-topbar sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 px-6 py-4">
+    <div className="rc-page flex h-full flex-col overflow-y-auto bg-transparent">
+      <header className="rc-topbar sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 px-6 py-4">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="qlf-tag text-cyan-300">SEC-05 // TELEMETRY</span>
+          <div className="flex items-center gap-2.5">
             <h1 className="text-base font-semibold text-slate-100">网络拓扑 · 主机与服务器连接</h1>
+            <span className="rc-pill text-[10px] text-sky-300">实时遥测</span>
           </div>
           <p className="mt-1 text-xs text-slate-400">
             实时展示服务端节点、客户端主机与两者之间的 TCP / WebSocket 连接（每{' '}
@@ -147,9 +147,9 @@ export function NetworkPage({
         </div>
         <div className="flex items-center gap-2.5">
           <span
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[11px] ${
+            className={`rc-pill font-mono text-[11px] ${
               status === 'error'
-                ? 'border-red-500/35 bg-red-500/15 text-red-300'
+                ? 'border-rose-500/35 bg-rose-500/15 text-rose-300'
                 : 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300'
             }`}
           >
@@ -159,13 +159,13 @@ export function NetworkPage({
           <Button variant="secondary" className="px-3 py-1.5 text-xs" onClick={() => void refresh()}>
             刷新
           </Button>
-          <Link to="/chat" className="text-xs text-cyan-300 transition hover:text-cyan-200">
+          <Link to="/chat" className="rc-pill text-xs text-sky-300 transition hover:border-sky-400/50 hover:text-sky-200">
             返回聊天
           </Link>
         </div>
       </header>
 
-      <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 p-6">
+      <div className="mx-auto flex w-full max-w-7xl flex-col gap-5 p-6">
         {error !== null ? (
           <div className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-2.5 text-xs text-red-200">
             刷新失败：{error}
@@ -186,11 +186,11 @@ export function NetworkPage({
               <StatCard label="在线用户" value={String(overview.total_users)} hint="独立账号数" />
             </section>
 
-            <section className="rc-card qlf-corners qlf-grid-surface relative overflow-hidden rounded-2xl p-4">
+            <section className="rc-card relative overflow-hidden rounded-3xl p-5">
               <div className="mb-3 flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <span className="qlf-tag text-indigo-300">FIELD MAP</span>
-                  <h2 className="text-sm font-medium text-slate-100">拓扑视图</h2>
+                  <h2 className="text-sm font-semibold text-slate-100">拓扑视图</h2>
+                  <span className="rc-pill text-[10px] text-indigo-200">主机 ↔ 服务端</span>
                 </div>
                 <div className="flex items-center gap-3 font-mono text-[11px] text-slate-400">
                   <Legend colorClass="bg-emerald-400" label="活跃" />
@@ -201,13 +201,12 @@ export function NetworkPage({
               <TopologySvg overview={overview} nodes={nodes} activeHosts={activeHosts} />
             </section>
 
-            <section className="rc-card overflow-hidden rounded-2xl">
-              <div className="flex items-center justify-between border-b border-slate-800/80 px-4 py-3">
+            <section className="rc-card overflow-hidden rounded-3xl">
+              <div className="flex items-center justify-between border-b border-slate-500/15 px-5 py-3.5">
                 <div className="flex items-center gap-2">
-                  <span className="qlf-tag text-cyan-300">LINKS</span>
-                  <h2 className="text-sm font-medium text-slate-100">连接明细</h2>
+                  <h2 className="text-sm font-semibold text-slate-100">连接明细</h2>
                 </div>
-                <span className="font-mono text-[11px] tabular-nums text-slate-400">
+                <span className="rc-pill font-mono text-[10px] tabular-nums text-slate-300">
                   {connections.length} 条
                 </span>
               </div>
@@ -241,7 +240,9 @@ export function NetworkPage({
                             {connection.display_name ?? connection.user_id.slice(0, 8)}
                           </td>
                           <td className="px-4 py-2.5">
-                            <span className="qlf-tag text-cyan-300 uppercase">{connection.transport}</span>
+                            <span className="rc-pill font-mono text-[10px] text-sky-300 uppercase">
+                              {connection.transport}
+                            </span>
                           </td>
                           <td className="px-4 py-2.5 font-mono text-slate-300">
                             {connection.peer_ip ?? 'unknown'}
@@ -289,8 +290,8 @@ function ServerCard({ overview }: { overview: NetworkOverviewOut }) {
     ? `${server.tcp_host}:${server.tcp_port}`
     : `:${server.tcp_port}`;
   return (
-    <div className="rc-card qlf-corners rounded-2xl border-cyan-400/35 p-4">
-      <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-cyan-300/90">服务器节点</p>
+    <div className="rc-card rounded-2xl border-sky-400/30 p-4">
+      <p className="text-[11px] font-medium text-sky-300">服务器节点</p>
       <p className="mt-1 text-sm font-semibold text-slate-100">{server.name}</p>
       <dl className="mt-2.5 space-y-1 text-[11px] text-slate-300">
         <div className="flex justify-between">

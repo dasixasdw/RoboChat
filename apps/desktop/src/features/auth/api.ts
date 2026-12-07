@@ -13,6 +13,9 @@ export const apiClient = createApiClient({
   },
   onSessionExpired() {
     useAuthStore.getState().markSessionExpired();
+    void import('../chat/connection/appSessionRuntime').then(({ stopAppSessionRuntime }) => {
+      stopAppSessionRuntime();
+    });
   },
 });
 
@@ -43,15 +46,19 @@ export async function logout(): Promise<void> {
     // 服务端不可达也要清理本地登录态
   } finally {
     useAuthStore.getState().clear();
-    // 登出后清理所有跨账号敏感内存态（连接、E2EE 客户端、文件密钥环、Query 缓存）
-    const [{ stopRuntime }, { resetE2ee }, { resetFileKeyring }, { clearQueryCache }] =
-      await Promise.all([
-        import('../chat/connection/runtimeManager'),
-        import('../e2ee/e2eeManager'),
-        import('../files/keyring'),
-        import('../../app/queryClient'),
-      ]);
-    stopRuntime();
+    // 登出后清理所有跨账号敏感内存态（连接、同步引擎、E2EE 客户端、文件密钥环、Query 缓存）
+    const [
+      { stopAppSessionRuntime },
+      { resetE2ee },
+      { resetFileKeyring },
+      { clearQueryCache },
+    ] = await Promise.all([
+      import('../chat/connection/appSessionRuntime'),
+      import('../e2ee/e2eeManager'),
+      import('../files/keyring'),
+      import('../../app/queryClient'),
+    ]);
+    stopAppSessionRuntime();
     resetE2ee();
     resetFileKeyring();
     clearQueryCache();

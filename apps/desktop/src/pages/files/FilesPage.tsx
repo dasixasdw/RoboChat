@@ -213,26 +213,26 @@ export function FilesPage() {
   const addressReady = isFileAddress(addressInput);
 
   return (
-    <div className="rc-page flex h-full flex-col app-background">
-      <header className="qlf-topbar flex items-center justify-between px-6 py-4">
+    <div className="rc-page flex h-full flex-col bg-transparent">
+      <header className="rc-topbar flex items-center justify-between px-6 py-4">
         <div className="flex items-center gap-3">
           <Link
             to="/chat"
-            className="grid size-9 place-items-center rounded-lg border border-slate-700/80 bg-slate-900/60 text-slate-300 transition hover:border-cyan-400/60 hover:text-cyan-200"
+            className="grid size-9 place-items-center rounded-xl border border-slate-500/25 bg-slate-900/50 text-slate-300 transition hover:border-sky-400/55 hover:text-sky-200"
             aria-label="返回聊天"
           >
             ←
           </Link>
           <div>
-            <div className="flex items-center gap-2">
-              <span className="qlf-tag text-cyan-300">SEC-04 // CAS VAULT</span>
+            <div className="flex items-center gap-2.5">
               <h1 className="text-base font-semibold text-slate-100">文件传输</h1>
+              <span className="rc-pill text-[10px] text-sky-300">加密保险箱</span>
             </div>
             <p className="mt-0.5 text-xs text-slate-400">端到端加密 · 服务端只缓存密文</p>
           </div>
         </div>
-        <span className="qlf-tag border-cyan-400/35 bg-cyan-500/10 text-cyan-300">
-          AES-256-GCM · M3-FILES
+        <span className="rc-pill border-sky-400/30 bg-sky-500/10 font-mono text-[10px] text-sky-200">
+          AES-256-GCM
         </span>
       </header>
 
@@ -254,11 +254,11 @@ export function FilesPage() {
         </div>
       )}
 
-      <div className="grid flex-1 gap-4 overflow-auto p-6 lg:grid-cols-2">
-        <section className="space-y-4">
-          <div className="rc-card qlf-corners rounded-2xl p-5">
+      <div className="grid flex-1 gap-5 overflow-auto p-6 lg:grid-cols-2">
+        <section className="space-y-5">
+          <div className="rc-card rounded-3xl p-6">
             <h2 className="text-sm font-semibold text-slate-100">上传（拖入或选择文件）</h2>
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 text-xs text-slate-400">
               文件在本机用 AES-256-GCM 加密后再上传，服务端只保存密文；同一份密文只落盘一次。
             </p>
 
@@ -278,10 +278,10 @@ export function FilesPage() {
               }}
               onDragLeave={() => setDragging(false)}
               onDrop={onDrop}
-              className={`qlf-grid-surface mt-4 flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed px-4 py-10 text-center transition ${
+              className={`mt-4 flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-dashed px-4 py-10 text-center transition ${
                 dragging
-                  ? 'border-cyan-400/80 bg-cyan-500/10 text-cyan-200'
-                  : 'border-slate-700/80 bg-slate-950/45 text-slate-400 hover:border-cyan-400/50'
+                  ? 'border-sky-400/80 bg-sky-500/12 text-sky-200'
+                  : 'border-slate-500/30 bg-slate-950/35 text-slate-400 hover:border-sky-400/50 hover:bg-white/[0.03]'
               }`}
             >
               <span className="text-2xl">📁</span>

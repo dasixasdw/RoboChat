@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@source "../../../packages/ui/src";
 
 :root {
   color-scheme: dark;
@@ -9,31 +10,38 @@
   font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
 
   /* 主题相关变量：运行时由 applyTheme 覆盖 */
-  --app-background: #060913;
+  --app-background: #070b16;
   --app-fg: #e2e8f0;
-  --bubble-own-bg: #4338ca;
+  --bubble-own-bg: #4f46e5;
   --bubble-own-fg: #ffffff;
-  --bubble-received-bg: #11192b;
+  --bubble-received-bg: #131c31;
   --bubble-received-fg: #e2e8f0;
 
-  /* 量化线场 (Quantized Line Field) 设计令牌 */
-  --qlf-accent: #22d3ee;
-  --qlf-accent-indigo: #818cf8;
-  --qlf-accent-soft: rgb(34 211 238 / 0.14);
-  --qlf-grid-line: rgb(148 163 184 / 0.055);
-  --qlf-field-line-1: rgb(129 140 248 / 0.045);
-  --qlf-field-line-2: rgb(34 211 238 / 0.038);
-  --qlf-rail-bg: rgb(5 8 17 / 0.92);
-  --qlf-sidebar-bg: rgb(8 13 24 / 0.86);
-  --qlf-topbar-bg: rgb(8 13 24 / 0.78);
-  --qlf-surface: rgb(11 17 31 / 0.82);
-  --qlf-surface-strong: rgb(15 23 42 / 0.94);
-  --qlf-border: rgb(51 65 85 / 0.55);
-  --qlf-border-strong: rgb(99 102 241 / 0.42);
-  --qlf-corner: rgb(34 211 238 / 0.55);
-  --rc-ring: #22d3ee;
-  --rc-card-border: rgb(51 65 85 / 0.62);
-  --rc-card-bg: linear-gradient(160deg, rgb(13 20 37 / 0.92), rgb(6 10 21 / 0.9));
+  /* 流动极光渐变与毛玻璃设计令牌 */
+  --aurora-c1: rgb(99 102 241 / 0.34);
+  --aurora-c2: rgb(14 165 233 / 0.28);
+  --aurora-c3: rgb(168 85 247 / 0.24);
+  --aurora-c4: rgb(45 212 191 / 0.16);
+
+  --rc-rail-bg: rgb(9 14 28 / 0.72);
+  --rc-sidebar-bg: rgb(11 17 33 / 0.66);
+  --rc-topbar-bg: rgb(11 17 33 / 0.62);
+  --rc-surface: rgb(15 23 42 / 0.68);
+  --rc-surface-strong: rgb(15 23 42 / 0.86);
+  --rc-border: rgb(148 163 184 / 0.14);
+  --rc-border-hover: rgb(129 140 248 / 0.38);
+  --rc-input-bg: rgb(8 13 26 / 0.62);
+  --rc-pill-bg: rgb(15 23 42 / 0.56);
+  --rc-ring: #38bdf8;
+  --rc-card-border: rgb(148 163 184 / 0.16);
+  --rc-card-bg: linear-gradient(155deg, rgb(17 25 46 / 0.78), rgb(9 14 28 / 0.74));
+  --rc-card-shadow:
+    0 24px 60px -32px rgb(2 6 23 / 0.85),
+    inset 0 1px 0 rgb(255 255 255 / 0.08);
+  --rc-card-shadow-hover:
+    0 30px 72px -32px rgb(2 6 23 / 0.92),
+    0 0 0 1px rgb(99 102 241 / 0.18),
+    inset 0 1px 0 rgb(255 255 255 / 0.12);
 }
 
 html,
@@ -58,86 +66,253 @@ body {
 /* 细滚动条（桌面端） */
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgb(51 65 85 / 0.75) transparent;
+  scrollbar-color: rgb(100 116 139 / 0.45) transparent;
 }
 
 /* ------------------------------------------------------------------ *
- * 量化线场背景（四档垂直线场 + 40px 坐标网格 + 柔和量子光晕）
+ * 流动渐变极光背景 (.app-background + .aurora-orb)
  * ------------------------------------------------------------------ */
+@keyframes aurora-base-flow {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes aurora-orb-a {
+  0%,
+  100% {
+    transform: translate3d(-6%, -4%, 0) scale(1) rotate(0deg);
+  }
+  33% {
+    transform: translate3d(10%, 6%, 0) scale(1.12) rotate(14deg);
+  }
+  66% {
+    transform: translate3d(3%, -9%, 0) scale(0.95) rotate(-10deg);
+  }
+}
+
+@keyframes aurora-orb-b {
+  0%,
+  100% {
+    transform: translate3d(6%, 4%, 0) scale(1.04) rotate(0deg);
+  }
+  38% {
+    transform: translate3d(-10%, -6%, 0) scale(0.92) rotate(-16deg);
+  }
+  72% {
+    transform: translate3d(-3%, 10%, 0) scale(1.14) rotate(12deg);
+  }
+}
+
+@keyframes aurora-orb-c {
+  0%,
+  100% {
+    transform: translate3d(0%, 5%, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-9%, -8%, 0) scale(1.16);
+  }
+}
+
 .app-background {
   background-color: var(--app-background);
   background-image:
-    /* 垂直量化线场（周期 96px 内四档粗细感） */
-    repeating-linear-gradient(
-      90deg,
-      transparent 0,
-      transparent 23px,
-      var(--qlf-field-line-1) 23px,
-      var(--qlf-field-line-1) 24px,
-      transparent 24px,
-      transparent 47px,
-      var(--qlf-field-line-2) 47px,
-      var(--qlf-field-line-2) 49px,
-      transparent 49px,
-      transparent 95px,
-      var(--qlf-grid-line) 95px,
-      var(--qlf-grid-line) 96px
-    ),
-    /* 水平校准线 */
-    repeating-linear-gradient(
-      0deg,
-      transparent 0,
-      transparent 47px,
-      var(--qlf-grid-line) 47px,
-      var(--qlf-grid-line) 48px
-    ),
-    /* 柔和氛围光场 */
-    radial-gradient(1100px 560px at 6% -10%, rgb(79 70 229 / 0.17), transparent 62%),
-    radial-gradient(820px 480px at 96% 4%, rgb(6 182 212 / 0.11), transparent 58%),
-    radial-gradient(720px 420px at 52% 112%, rgb(99 102 241 / 0.08), transparent 62%);
-  background-attachment: fixed;
+    radial-gradient(62% 58% at 12% 14%, var(--aurora-c1), transparent 70%),
+    radial-gradient(56% 52% at 88% 18%, var(--aurora-c2), transparent 68%),
+    radial-gradient(60% 54% at 54% 94%, var(--aurora-c3), transparent 72%),
+    linear-gradient(125deg, transparent 0%, var(--aurora-c4) 50%, transparent 100%);
+  background-size: 165% 165%;
+  animation: aurora-base-flow 26s ease-in-out infinite;
 }
 
-/* 独立坐标网格叠层（用于拓扑画布、空态、登录场） */
-.qlf-grid-surface {
-  background-image:
-    linear-gradient(to right, var(--qlf-grid-line) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--qlf-grid-line) 1px, transparent 1px);
-  background-size: 28px 28px;
+.aurora-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
 }
 
-/* 导航轨道与区域分隔表面 */
-.qlf-rail {
-  background: var(--qlf-rail-bg);
-  border-right: 1px solid var(--qlf-border);
-  backdrop-filter: blur(18px);
+.aurora-orb {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(88px);
+  will-change: transform;
+  opacity: 0.85;
 }
 
-.qlf-sidebar {
-  background: var(--qlf-sidebar-bg);
-  border-right: 1px solid var(--qlf-border);
-  backdrop-filter: blur(16px);
+.aurora-orb-1 {
+  top: -18%;
+  left: -10%;
+  width: 54vw;
+  height: 54vw;
+  max-width: 760px;
+  max-height: 760px;
+  background: radial-gradient(circle at 40% 40%, var(--aurora-c1), transparent 68%);
+  animation: aurora-orb-a 22s ease-in-out infinite;
 }
 
-.qlf-topbar {
-  background: var(--qlf-topbar-bg);
-  border-bottom: 1px solid var(--qlf-border);
-  backdrop-filter: blur(14px);
+.aurora-orb-2 {
+  top: -12%;
+  right: -12%;
+  width: 50vw;
+  height: 50vw;
+  max-width: 700px;
+  max-height: 700px;
+  background: radial-gradient(circle at 55% 45%, var(--aurora-c2), transparent 68%);
+  animation: aurora-orb-b 28s ease-in-out infinite;
 }
 
-/* 消息气泡：支持主题变量自定义 + 精密轮廓 */
+.aurora-orb-3 {
+  bottom: -24%;
+  left: 26%;
+  width: 58vw;
+  height: 46vw;
+  max-width: 820px;
+  max-height: 620px;
+  background: radial-gradient(circle at 50% 50%, var(--aurora-c3), transparent 70%);
+  animation: aurora-orb-c 32s ease-in-out infinite;
+}
+
+/* ------------------------------------------------------------------ *
+ * 精细毛玻璃工作区表面 (.rc-rail / .rc-sidebar / .rc-topbar / .rc-card)
+ * ------------------------------------------------------------------ */
+.rc-rail {
+  background: var(--rc-rail-bg);
+  border-right: 1px solid var(--rc-border);
+  backdrop-filter: blur(24px) saturate(1.3);
+}
+
+.rc-sidebar {
+  background: var(--rc-sidebar-bg);
+  border-right: 1px solid var(--rc-border);
+  backdrop-filter: blur(22px) saturate(1.25);
+}
+
+.rc-topbar {
+  background: var(--rc-topbar-bg);
+  border-bottom: 1px solid var(--rc-border);
+  backdrop-filter: blur(20px) saturate(1.25);
+}
+
+.rc-card {
+  position: relative;
+  border: 1px solid var(--rc-card-border);
+  background: var(--rc-card-bg);
+  backdrop-filter: blur(22px) saturate(1.25);
+  box-shadow: var(--rc-card-shadow);
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 220ms ease,
+    box-shadow 220ms ease;
+}
+
+.rc-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 12% auto;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgb(165 180 252 / 0.45) 35%,
+    rgb(103 232 249 / 0.5) 65%,
+    transparent
+  );
+  pointer-events: none;
+}
+
+.rc-card:hover {
+  border-color: var(--rc-border-hover);
+  box-shadow: var(--rc-card-shadow-hover);
+}
+
+/* 胶囊状态/标签 */
+.rc-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  border: 1px solid var(--rc-border);
+  background: var(--rc-pill-bg);
+  padding: 0.18rem 0.625rem;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  backdrop-filter: blur(12px);
+}
+
+/* 统一柔光输入框 */
+.rc-input {
+  border: 1px solid var(--rc-border);
+  background: var(--rc-input-bg);
+  color: var(--color-slate-100);
+  outline: none;
+  backdrop-filter: blur(12px);
+}
+
+.rc-input:hover {
+  border-color: rgb(148 163 184 / 0.34);
+}
+
+.rc-input:focus {
+  border-color: rgb(56 189 248 / 0.72);
+  box-shadow: 0 0 0 3px rgb(56 189 248 / 0.16);
+}
+
+/* 快捷键键帽 */
+.rc-kbd {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--rc-border);
+  border-radius: 6px;
+  background: var(--rc-pill-bg);
+  padding: 0 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  line-height: 1.55;
+  color: var(--color-slate-400);
+}
+
+/* ------------------------------------------------------------------ *
+ * 消息气泡（支持主题变量自定义 + 柔光纵深）
+ * ------------------------------------------------------------------ */
 .bubble-own {
   background-color: var(--bubble-own-bg);
+  background-image: linear-gradient(145deg, rgb(255 255 255 / 0.14), transparent 55%);
   color: var(--bubble-own-fg);
-  border: 1px solid rgb(255 255 255 / 0.1);
-  box-shadow: 0 10px 26px -18px rgb(67 56 202 / 0.85);
+  border: 1px solid rgb(255 255 255 / 0.14);
+  box-shadow: 0 12px 28px -16px rgb(79 70 229 / 0.75);
 }
 
 .bubble-received {
   background-color: var(--bubble-received-bg);
   color: var(--bubble-received-fg);
-  border: 1px solid var(--qlf-border);
-  box-shadow: 0 10px 24px -18px rgb(0 0 0 / 0.75);
+  border: 1px solid var(--rc-border);
+  box-shadow: 0 10px 26px -18px rgb(2 6 23 / 0.65);
+  backdrop-filter: blur(14px);
+}
+
+.bubble-own,
+.bubble-received {
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms ease,
+    border-color 180ms ease,
+    filter 180ms ease;
+  animation: rc-bubble-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.bubble-own:hover,
+.bubble-received:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.03);
 }
 
 /* ------------------------------------------------------------------ *
@@ -149,10 +324,10 @@ input,
 select,
 textarea {
   transition:
-    background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
-    color 160ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1),
     transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
     opacity 160ms ease;
 }
@@ -162,19 +337,26 @@ button:not(:disabled):not(.cursor-default) {
 }
 
 button:not(:disabled):active {
-  transform: scale(0.985);
+  transform: scale(0.98);
 }
 
 a:hover {
-  text-decoration-color: rgb(34 211 238 / 0.65);
+  text-decoration-color: rgb(56 189 248 / 0.65);
 }
 
-input:focus-visible,
-select:focus-visible,
-textarea:focus-visible {
+input:not([data-no-focus-ring='true']):focus-visible,
+select:not([data-no-focus-ring='true']):focus-visible,
+textarea:not([data-no-focus-ring='true']):focus-visible {
   outline: none;
-  border-color: rgb(34 211 238 / 0.65);
-  box-shadow: 0 0 0 3px rgb(34 211 238 / 0.14);
+  border-color: rgb(56 189 248 / 0.72);
+  box-shadow: 0 0 0 3px rgb(56 189 248 / 0.16);
+}
+
+[data-no-focus-ring='true']:focus,
+[data-no-focus-ring='true']:focus-visible {
+  outline: none;
+  border-color: transparent;
+  box-shadow: none;
 }
 
 @keyframes rc-page-in {
@@ -202,40 +384,11 @@ textarea:focus-visible {
 @keyframes rc-bubble-in {
   from {
     opacity: 0;
-    transform: translateY(5px) scale(0.985);
+    transform: translateY(6px) scale(0.985);
   }
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes qlf-scan {
-  0% {
-    transform: translateY(-100%);
-    opacity: 0;
-  }
-  20% {
-    opacity: 0.45;
-  }
-  80% {
-    opacity: 0.45;
-  }
-  100% {
-    transform: translateY(340%);
-    opacity: 0;
-  }
-}
-
-@keyframes qlf-bar-pulse {
-  0%,
-  100% {
-    transform: scaleY(0.55);
-    opacity: 0.55;
-  }
-  50% {
-    transform: scaleY(1);
-    opacity: 1;
   }
 }
 
@@ -245,184 +398,6 @@ textarea:focus-visible {
 
 .rc-fade-up {
   animation: rc-card-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-/* ------------------------------------------------------------------ *
- * 量化线场精密面板 (.rc-card & .qlf-frame)
- * ------------------------------------------------------------------ */
-.rc-card {
-  position: relative;
-  border: 1px solid var(--rc-card-border);
-  background: var(--rc-card-bg);
-  box-shadow:
-    0 20px 50px -36px rgb(0 0 0 / 0.92),
-    inset 0 1px 0 rgb(255 255 255 / 0.045);
-  transition:
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 220ms ease,
-    box-shadow 220ms ease;
-}
-
-.rc-card::before {
-  content: '';
-  position: absolute;
-  inset: 0 10% auto;
-  height: 1px;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    rgb(129 140 248 / 0.5) 35%,
-    rgb(34 211 238 / 0.55) 55%,
-    transparent
-  );
-  pointer-events: none;
-}
-
-.rc-card:hover {
-  border-color: var(--qlf-border-strong);
-  box-shadow:
-    0 26px 60px -36px rgb(0 0 0 / 0.95),
-    0 0 0 1px rgb(34 211 238 / 0.09),
-    inset 0 1px 0 rgb(255 255 255 / 0.065);
-}
-
-/* 四角精密准星修饰（用于品牌画布、拓扑图、关键仪表盘） */
-.qlf-corners {
-  position: relative;
-}
-
-.qlf-corners::after {
-  content: '';
-  position: absolute;
-  inset: -1px;
-  pointer-events: none;
-  border-radius: inherit;
-  background:
-    linear-gradient(to right, var(--qlf-corner) 10px, transparent 10px) 0 0 / 100% 1px no-repeat,
-    linear-gradient(to bottom, var(--qlf-corner) 10px, transparent 10px) 0 0 / 1px 100% no-repeat,
-    linear-gradient(to left, var(--qlf-corner) 10px, transparent 10px) 100% 0 / 100% 1px no-repeat,
-    linear-gradient(to bottom, var(--qlf-corner) 10px, transparent 10px) 100% 0 / 1px 100% no-repeat,
-    linear-gradient(to right, var(--qlf-corner) 10px, transparent 10px) 0 100% / 100% 1px no-repeat,
-    linear-gradient(to top, var(--qlf-corner) 10px, transparent 10px) 0 100% / 1px 100% no-repeat,
-    linear-gradient(to left, var(--qlf-corner) 10px, transparent 10px) 100% 100% / 100% 1px no-repeat,
-    linear-gradient(to top, var(--qlf-corner) 10px, transparent 10px) 100% 100% / 1px 100% no-repeat;
-  opacity: 0.7;
-}
-
-/* 等宽遥测标签 */
-.qlf-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  border: 1px solid var(--qlf-border);
-  background: rgb(15 23 42 / 0.65);
-  padding: 0.125rem 0.5rem;
-  border-radius: 0.375rem;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-/* 四档量化信号竖线 */
-.qlf-signal {
-  display: inline-flex;
-  align-items: flex-end;
-  gap: 2px;
-  height: 12px;
-}
-
-.qlf-signal > span {
-  display: block;
-  border-radius: 1px;
-  transform-origin: bottom;
-}
-
-.qlf-signal-live > span {
-  animation: qlf-bar-pulse 2s ease-in-out infinite;
-}
-
-.qlf-signal-live > span:nth-child(2) {
-  animation-delay: 0.2s;
-}
-
-.qlf-signal-live > span:nth-child(3) {
-  animation-delay: 0.4s;
-}
-
-.qlf-signal-live > span:nth-child(4) {
-  animation-delay: 0.6s;
-}
-
-/* 网格对齐扫描叠层 */
-.qlf-scanline {
-  pointer-events: none;
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  border-radius: inherit;
-}
-
-.qlf-scanline::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto;
-  height: 28%;
-  background: linear-gradient(
-    to bottom,
-    transparent,
-    rgb(34 211 238 / 0.06) 50%,
-    rgb(34 211 238 / 0.16) 96%,
-    transparent
-  );
-  animation: qlf-scan 7.5s linear infinite;
-}
-
-/* 统一精密输入框 */
-.qlf-input {
-  border: 1px solid var(--qlf-border);
-  background: rgb(6 10 21 / 0.72);
-  color: var(--color-slate-100);
-  outline: none;
-}
-
-.qlf-input:hover {
-  border-color: rgb(100 116 139 / 0.75);
-}
-
-.qlf-input:focus {
-  border-color: rgb(34 211 238 / 0.75);
-  box-shadow: 0 0 0 3px rgb(34 211 238 / 0.14);
-}
-
-/* 快捷键键帽 */
-.qlf-kbd {
-  display: inline-flex;
-  align-items: center;
-  border: 1px solid var(--qlf-border);
-  border-radius: 4px;
-  background: rgb(15 23 42 / 0.8);
-  padding: 0 5px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 10px;
-  line-height: 1.5;
-  color: var(--color-slate-400);
-}
-
-.bubble-own,
-.bubble-received {
-  transition:
-    transform 160ms ease,
-    box-shadow 160ms ease,
-    border-color 160ms ease,
-    filter 160ms ease;
-  animation: rc-bubble-in 180ms ease-out both;
-}
-
-.bubble-own:hover,
-.bubble-received:hover {
-  transform: translateY(-1px);
-  filter: brightness(1.03);
 }
 
 ::-webkit-scrollbar {
@@ -436,11 +411,11 @@ textarea:focus-visible {
 
 ::-webkit-scrollbar-thumb {
   border-radius: 999px;
-  background: rgb(71 85 105 / 0.55);
+  background: rgb(100 116 139 / 0.42);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgb(34 211 238 / 0.5);
+  background: rgb(56 189 248 / 0.55);
 }
 
 @media (prefers-reduced-motion: reduce) {

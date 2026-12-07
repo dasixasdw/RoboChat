@@ -134,10 +134,10 @@ export function Composer({
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
       data-dragging={dragging ? 'true' : 'false'}
-      className={`relative flex flex-col gap-1.5 rounded-xl border bg-slate-950/75 p-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] backdrop-blur transition ${
+      className={`relative flex flex-col gap-1.5 rounded-2xl border bg-slate-900/55 p-3 shadow-[0_14px_34px_-22px_rgba(2,6,23,0.9),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-xl transition ${
         dragging
-          ? 'border-dashed border-cyan-400 bg-cyan-500/10 shadow-[0_0_24px_-8px_rgba(34,211,238,0.55)]'
-          : 'border-slate-700/75 focus-within:border-cyan-400/70 focus-within:shadow-[0_0_0_3px_rgba(34,211,238,0.12)]'
+          ? 'border-dashed border-sky-400 bg-sky-500/12 shadow-[0_0_28px_-8px_rgba(56,189,248,0.55)]'
+          : 'border-slate-500/20 focus-within:border-sky-400/60 focus-within:shadow-[0_0_0_3px_rgba(56,189,248,0.14)]'
       }`}
     >
       <div
@@ -147,10 +147,10 @@ export function Composer({
         onMouseDown={handleResizeStart}
         className="group flex h-2 w-full shrink-0 cursor-ns-resize items-center justify-center"
       >
-        <span className="h-1 w-12 rounded-full bg-slate-700/70 transition group-hover:w-20 group-hover:bg-cyan-400/70" />
+        <span className="h-1 w-12 rounded-full bg-slate-600/60 transition group-hover:w-20 group-hover:bg-sky-400/75" />
       </div>
 
-      <div className="flex items-end gap-2">
+      <div className="flex items-end gap-2.5">
         {onFiles !== undefined ? (
           <>
             <input
@@ -167,7 +167,7 @@ export function Composer({
               disabled={disabled}
               aria-label="添加文件"
               title="发送加密文件或图片"
-              className="mb-0.5 grid size-9 shrink-0 place-items-center rounded-lg border border-slate-700/80 bg-slate-900/70 text-lg leading-none text-slate-300 transition hover:border-cyan-400/60 hover:bg-cyan-500/10 hover:text-cyan-200 disabled:cursor-not-allowed disabled:opacity-50"
+              className="mb-0.5 grid size-9 shrink-0 place-items-center rounded-xl border border-slate-500/25 bg-slate-800/60 text-lg leading-none text-slate-300 transition hover:border-sky-400/55 hover:bg-sky-500/15 hover:text-sky-200 disabled:cursor-not-allowed disabled:opacity-50"
             >
               +
             </button>
@@ -176,6 +176,7 @@ export function Composer({
 
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <textarea
+            data-no-focus-ring="true"
             value={value}
             onChange={handleChange}
             onKeyDown={handleKeyDown}
@@ -186,18 +187,18 @@ export function Composer({
             placeholder={placeholder}
             rows={1}
             style={{ height: `${height}px` }}
-            className="w-full resize-none bg-transparent px-1.5 py-1 text-sm leading-relaxed text-slate-100 outline-none placeholder:text-slate-500 focus:shadow-none disabled:cursor-not-allowed disabled:text-slate-500"
+            className="w-full resize-none border-0 bg-transparent px-1.5 py-1 text-sm leading-relaxed text-slate-100 outline-none placeholder:text-slate-400/80 focus:outline-none focus:ring-0 focus:shadow-none disabled:cursor-not-allowed disabled:text-slate-500"
           />
           <div className="flex items-center justify-between px-1.5">
-            <span className="hidden items-center gap-1.5 text-[10px] text-slate-500 sm:inline-flex">
-              <span className="qlf-kbd">Enter</span> 发送
-              <span className="text-slate-700">·</span>
-              <span className="qlf-kbd">Shift+Enter</span> 换行
+            <span className="hidden items-center gap-1.5 text-[10px] text-slate-400 sm:inline-flex">
+              <span className="rc-kbd">Enter</span> 发送
+              <span className="text-slate-600">·</span>
+              <span className="rc-kbd">Shift+Enter</span> 换行
             </span>
             {maxLength !== undefined ? (
               <span
                 className={`ml-auto font-mono text-[10px] tabular-nums ${
-                  value.length >= maxLength * 0.9 ? 'text-amber-300' : 'text-slate-500'
+                  value.length >= maxLength * 0.9 ? 'text-amber-300' : 'text-slate-400'
                 }`}
               >
                 {value.length} / {maxLength}

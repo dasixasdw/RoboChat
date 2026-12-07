@@ -1,8 +1,12 @@
 /* eslint-disable react-refresh/only-export-components -- 路由文件同时导出 router 与守卫组件，属预期设计 */
 import { useEffect } from 'react';
-import { Navigate, createHashRouter } from 'react-router-dom';
+import { Navigate, Outlet, createHashRouter } from 'react-router-dom';
 
 import { useAuthStore } from '../features/auth/store';
+import {
+  ensureAppSessionRuntime,
+  stopAppSessionRuntime,
+} from '../features/chat/connection/appSessionRuntime';
 import { initializeE2ee, resetE2ee } from '../features/e2ee/e2eeManager';
 import { AppShell } from './AppShell';
 import { BotEditorPage } from '../pages/bots/BotEditorPage';
@@ -22,29 +26,39 @@ function RootRedirect() {
   return <Navigate to={authenticated ? '/chat' : '/login'} replace />;
 }
 
-function RequireAuth({
-  children,
-  requireAdmin = false,
-}: {
-  children: React.ReactNode;
-  requireAdmin?: boolean;
-}) {
+/**
+ * 持久化认证布局路由：
+ * - 只要软件处于登录运行状态，就持续保持 E2EE 与实时长连接在线；
+ * - 在聊天、设置、AI、Bot、文件、网络拓扑、个人主页等页面间切换时，
+ *   外壳与实时连接永不卸载重建，彻底避免切页导致离线中断。
+ */
+function RequireAuthLayout() {
   const user = useAuthStore((state) => state.user);
   const authenticated = useAuthStore((state) => state.tokens !== null && state.user !== null);
-  const userId = user?.id ?? null;
+  const userId = authenticated ? (user?.id ?? null) : null;
 
-  // 登录/切换账号时初始化对应身份；退出登录时隔离旧账号状态。
   useEffect(() => {
     if (userId !== null) {
       void initializeE2ee(userId);
+      ensureAppSessionRuntime(userId);
     } else {
+      stopAppSessionRuntime();
       resetE2ee();
     }
   }, [userId]);
 
   if (!authenticated) return <Navigate to="/login" replace />;
-  if (requireAdmin && !user?.is_superuser) return <Navigate to="/chat" replace />;
-  return <AppShell>{children}</AppShell>;
+  return (
+    <AppShell>
+      <Outlet />
+    </AppShell>
+  );
+}
+
+function RequireAdmin({ children }: { children: React.ReactNode }) {
+  const isSuperuser = useAuthStore((state) => state.user?.is_superuser ?? false);
+  if (!isSuperuser) return <Navigate to="/chat" replace />;
+  return <>{children}</>;
 }
 
 /**
@@ -55,92 +69,27 @@ export const router = createHashRouter([
   { path: '/', element: <RootRedirect /> },
   { path: '/login', element: <LoginPage /> },
   {
-    path: '/chat',
-    element: (
-      <RequireAuth>
-        <ChatPage />
-      </RequireAuth>
-    ),
-  },
-  {
-    path: '/files',
-    element: (
-      <RequireAuth>
-        <FilesPage />
-      </RequireAuth>
-    ),
-  },
-  {
-    path: '/ai',
-    element: (
-      <RequireAuth>
-        <AiPage />
-      </RequireAuth>
-    ),
-  },
-  {
-    path: '/admin',
-    element: (
-      <RequireAuth requireAdmin>
-        <AdminPage />
-      </RequireAuth>
-    ),
-  },
-  {
-    path: '/network',
-    element: (
-      <RequireAuth>
-        <NetworkPage />
-      </RequireAuth>
-    ),
-  },
-  {
-    path: '/profile',
-    element: (
-      <RequireAuth>
-        <ProfilePage />
-      </RequireAuth>
-    ),
-  },
-  {
-    path: '/theme',
-    element: (
-      <RequireAuth>
-        <ThemePage />
-      </RequireAuth>
-    ),
-  },
-  {
-    path: '/settings',
-    element: (
-      <RequireAuth>
-        <SettingsPage />
-      </RequireAuth>
-    ),
-  },
-  {
-    path: '/bots',
-    element: (
-      <RequireAuth>
-        <BotsPage />
-      </RequireAuth>
-    ),
-  },
-  {
-    path: '/bots/new',
-    element: (
-      <RequireAuth>
-        <BotEditorPage />
-      </RequireAuth>
-    ),
-  },
-  {
-    path: '/bots/:botId/edit',
-    element: (
-      <RequireAuth>
-        <BotEditorPage />
-      </RequireAuth>
-    ),
+    element: <RequireAuthLayout />,
+    children: [
+      { path: '/chat', element: <ChatPage /> },
+      { path: '/files', element: <FilesPage /> },
+      { path: '/ai', element: <AiPage /> },
+      {
+        path: '/admin',
+        element: (
+          <RequireAdmin>
+            <AdminPage />
+          </RequireAdmin>
+        ),
+      },
+      { path: '/network', element: <NetworkPage /> },
+      { path: '/profile', element: <ProfilePage /> },
+      { path: '/theme', element: <ThemePage /> },
+      { path: '/settings', element: <SettingsPage /> },
+      { path: '/bots', element: <BotsPage /> },
+      { path: '/bots/new', element: <BotEditorPage /> },
+      { path: '/bots/:botId/edit', element: <BotEditorPage /> },
+    ],
   },
   { path: '*', element: <RootRedirect /> },
 ]);

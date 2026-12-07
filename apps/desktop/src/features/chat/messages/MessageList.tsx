@@ -125,8 +125,10 @@ export function MessageList({
 
   if (displayMessages.length === 0 && streamingDrafts.length === 0) {
     return (
-      <div className="flex flex-1 items-center justify-center text-sm text-slate-500">
-        暂无消息，发送第一条消息开始聊天吧
+      <div className="flex flex-1 items-end justify-center pb-14">
+        <span className="rc-pill px-4 py-1.5 text-xs text-slate-300/90">
+          暂无消息，发送第一条消息开始聊天吧
+        </span>
       </div>
     );
   }

@@ -61,17 +61,17 @@ export function BotsPage({ listBots, deleteBot }: BotsPageProps = {}) {
   }
 
   return (
-    <div className="rc-page flex h-full flex-col overflow-y-auto app-background">
-      <header className="qlf-topbar sticky top-0 z-20 flex items-center justify-between px-6 py-4">
+    <div className="rc-page flex h-full flex-col overflow-y-auto bg-transparent">
+      <header className="rc-topbar sticky top-0 z-20 flex items-center justify-between px-6 py-4">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="qlf-tag text-cyan-300">SEC-03 // PRINCIPALS</span>
+          <div className="flex items-center gap-2.5">
             <h1 className="text-base font-semibold text-slate-100">Bot 管理</h1>
+            <span className="rc-pill text-[10px] text-sky-300">智能体目录</span>
           </div>
           <p className="mt-0.5 text-xs text-slate-400">管理你创建的 Bot 及其模型配置与会话触发策略</p>
         </div>
         <div className="flex items-center gap-3">
-          <Link to="/chat" className="text-xs text-cyan-300 transition hover:text-cyan-200">
+          <Link to="/chat" className="rc-pill text-xs text-sky-300 transition hover:border-sky-400/50 hover:text-sky-200">
             返回聊天
           </Link>
           <Button
@@ -85,7 +85,7 @@ export function BotsPage({ listBots, deleteBot }: BotsPageProps = {}) {
       </header>
 
       <div className="mx-auto w-full max-w-5xl p-6">
-        <div className="rc-card qlf-corners rounded-2xl p-6 backdrop-blur">
+        <div className="rc-card rounded-3xl p-6">
           {status === 'loading' ? (
             <p className="py-12 text-center font-mono text-xs text-slate-500">加载中…</p>
           ) : null}

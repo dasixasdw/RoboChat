@@ -162,14 +162,14 @@ export function AiPage() {
   }
 
   return (
-    <div className="rc-page flex h-full flex-col overflow-y-auto app-background">
-      <header className="qlf-topbar sticky top-0 z-20 flex items-center justify-between px-6 py-4">
+    <div className="rc-page flex h-full flex-col overflow-y-auto bg-transparent">
+      <header className="rc-topbar sticky top-0 z-20 flex items-center justify-between px-6 py-4">
         <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="qlf-tag text-cyan-300">SEC-02 // NEURAL LINK</span>
+          <div className="flex items-center gap-2.5">
             <h1 className="text-base font-semibold text-slate-100">AI 助手</h1>
+            <span className="rc-pill text-[10px] text-sky-300">智能对话</span>
           </div>
-          <p className="mt-0.5 font-mono text-[11px] text-slate-400">
+          <p className="mt-0.5 truncate text-xs text-slate-400">
             OpenAI-compatible · 当前模型：
             {config.model || provider?.default_model || '服务端默认模型'}
             {provider !== null ? ` · ${provider.base_url}` : ''}
@@ -185,7 +185,7 @@ export function AiPage() {
           </Button>
           <Link
             to="/chat"
-            className="rounded-lg border border-slate-700/80 px-3 py-1.5 text-xs text-slate-300 transition hover:border-cyan-400/60 hover:text-cyan-200"
+            className="rc-pill px-3 py-1.5 text-xs text-slate-200 transition hover:border-sky-400/55 hover:text-sky-200"
           >
             返回聊天
           </Link>
@@ -295,8 +295,9 @@ export function AiPage() {
           </div>
         ) : null}
 
-        <div className="mt-4 rounded-2xl border border-slate-700 bg-slate-900/80 p-2 focus-within:border-indigo-400">
+        <div className="mt-4 rounded-2xl border border-slate-500/20 bg-slate-900/60 p-2.5 backdrop-blur-xl transition focus-within:border-sky-400/60 focus-within:shadow-[0_0_0_3px_rgba(56,189,248,0.14)]">
           <textarea
+            data-no-focus-ring="true"
             value={input}
             onChange={(event) => setInput(event.target.value)}
             onKeyDown={handleKeyDown}
@@ -304,7 +305,7 @@ export function AiPage() {
             rows={2}
             maxLength={8000}
             placeholder="输入问题，Enter 发送，Shift+Enter 换行"
-            className="max-h-48 min-h-16 w-full resize-none bg-transparent px-2 py-1.5 text-sm text-slate-100 outline-none placeholder:text-slate-500 disabled:opacity-60"
+            className="max-h-48 min-h-16 w-full resize-none border-0 bg-transparent px-2 py-1.5 text-sm text-slate-100 outline-none placeholder:text-slate-400/80 focus:outline-none focus:ring-0 focus:shadow-none disabled:opacity-60"
           />
           <div className="flex items-center justify-between px-2 pb-1">
             <span className="text-[11px] text-slate-600">{input.length} / 8000</span>

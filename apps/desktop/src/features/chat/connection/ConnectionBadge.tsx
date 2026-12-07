@@ -10,9 +10,21 @@ const STATUS_META: Record<
   ConnectionStatus,
   { label: string; dotClass: string; textClass: string }
 > = {
-  online: { label: '在线', dotClass: 'bg-emerald-400', textClass: 'text-emerald-300' },
-  offline: { label: '离线', dotClass: 'bg-slate-500', textClass: 'text-slate-400' },
-  reconnecting: { label: '重连中', dotClass: 'bg-amber-400 animate-pulse', textClass: 'text-amber-300' },
+  online: {
+    label: '在线',
+    dotClass: 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]',
+    textClass: 'text-emerald-300',
+  },
+  offline: {
+    label: '离线',
+    dotClass: 'bg-slate-500',
+    textClass: 'text-slate-400',
+  },
+  reconnecting: {
+    label: '重连中',
+    dotClass: 'bg-amber-400 animate-pulse shadow-[0_0_8px_rgba(251,191,36,0.8)]',
+    textClass: 'text-amber-300',
+  },
 };
 
 /** 延迟配色：<100ms 绿、<300ms 琥珀、≥300ms 红。 */
@@ -40,17 +52,12 @@ export function ConnectionBadge({ status, rttMs }: ConnectionBadgeProps) {
       role="status"
       aria-label={ariaLabel}
       title={rtt === null ? undefined : `当前网络延迟约 ${rtt} ms（心跳往返）`}
-      className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-slate-700/70 bg-slate-900/75 px-2.5 py-1 text-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
+      className="rc-pill shrink-0 py-1 pr-3 pl-2.5 text-xs"
     >
       <span
         aria-hidden="true"
-        className={`qlf-signal qlf-signal--${status} ${status === 'online' ? 'qlf-signal-live' : ''}`}
-      >
-        <span className={`h-[4px] w-[1.5px] ${meta.dotClass}`} />
-        <span className={`h-[7px] w-[2px] ${meta.dotClass}`} />
-        <span className={`h-[10px] w-[2px] ${status === 'offline' ? 'bg-slate-700' : meta.dotClass}`} />
-        <span className={`h-[12px] w-[2.5px] ${status === 'online' ? meta.dotClass : 'bg-slate-700'}`} />
-      </span>
+        className={`inline-block size-2 rounded-full ${meta.dotClass}`}
+      />
       <span className={`${textClass} font-mono text-[11px] font-medium tabular-nums`}>{label}</span>
     </span>
   );

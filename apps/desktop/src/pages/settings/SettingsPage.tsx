@@ -66,44 +66,46 @@ export function SettingsPage() {
   const error = switchError ?? initError;
 
   return (
-    <div className="rc-page flex h-full flex-col overflow-y-auto app-background">
-      <header className="qlf-topbar sticky top-0 z-20 flex items-center justify-between px-6 py-4">
+    <div className="rc-page flex h-full flex-col overflow-y-auto bg-transparent">
+      <header className="rc-topbar sticky top-0 z-20 flex items-center justify-between px-6 py-4">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="qlf-tag text-cyan-300">SEC-07 // CONFIG</span>
+          <div className="flex items-center gap-2.5">
             <h1 className="text-base font-semibold text-slate-100">设置</h1>
+            <span className="rc-pill text-[10px] text-sky-300">安全与偏好</span>
           </div>
           <p className="mt-0.5 text-xs text-slate-400">加密算法、通知策略、月度配额与网络传输参数</p>
         </div>
-        <Link to="/chat" className="text-xs text-cyan-300 transition hover:text-cyan-200">
+        <Link to="/chat" className="rc-pill text-xs text-sky-300 transition hover:border-sky-400/50 hover:text-sky-200">
           返回聊天
         </Link>
       </header>
 
-      <div className="mx-auto w-full max-w-6xl space-y-4 p-6">
-        <div className="grid gap-4 lg:grid-cols-3">
-          <section className="rc-card qlf-corners rc-fade-up rounded-2xl p-5 backdrop-blur lg:col-span-2">
+      <div className="mx-auto w-full max-w-6xl space-y-5 p-6">
+        <div className="grid gap-5 lg:grid-cols-3">
+          <section className="rc-card rc-fade-up rounded-3xl p-6 lg:col-span-2">
             <div className="mb-1 flex items-center justify-between">
               <h2 className="text-sm font-semibold text-slate-100">加密与安全</h2>
-              <span className="qlf-tag text-indigo-300">POST-QUANTUM E2EE</span>
+              <span className="rc-pill text-[10px] text-indigo-200">后量子端到端加密</span>
             </div>
             <p className="mb-4 text-xs text-slate-400">消息端到端加密模式与发送算法</p>
 
-            <div className="mb-4 grid gap-2 sm:grid-cols-2">
+            <div className="mb-4 grid gap-2.5 sm:grid-cols-2">
               {MODES.map((value) => (
                 <button
                   key={value}
                   type="button"
                   onClick={() => handleMode(value)}
-                  className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-left text-xs transition ${
+                  className={`flex items-center justify-between rounded-2xl border px-3.5 py-2.5 text-left text-xs transition ${
                     mode === value
-                      ? 'border-cyan-400/55 bg-cyan-500/12 text-cyan-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
-                      : 'border-slate-800 bg-slate-950/45 text-slate-300 hover:border-slate-700 hover:bg-slate-900/60'
+                      ? 'border-sky-300/45 bg-gradient-to-r from-indigo-500/20 to-sky-400/18 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+                      : 'border-slate-500/20 bg-slate-950/35 text-slate-300 hover:border-slate-500/35 hover:bg-white/[0.04]'
                   }`}
                 >
                   <span>{modeLabel(value)}</span>
                   {mode === value ? (
-                    <span className="font-mono text-[10px] text-cyan-300">ACTIVE</span>
+                    <span className="rounded-full bg-sky-400/20 px-2 py-0.5 text-[10px] font-medium text-sky-200">
+                      当前
+                    </span>
                   ) : null}
                 </button>
               ))}
@@ -125,30 +127,30 @@ export function SettingsPage() {
             </p>
           </section>
 
-          <div className="space-y-4">
-            <section className="rc-card rc-fade-up rounded-2xl p-5 backdrop-blur">
+          <div className="space-y-5">
+            <section className="rc-card rc-fade-up rounded-3xl p-6">
               <NotificationsSettings />
             </section>
-            <section className="rc-card rc-fade-up rounded-2xl p-5 backdrop-blur">
+            <section className="rc-card rc-fade-up rounded-3xl p-6">
               <UsageSettings />
             </section>
           </div>
 
-          <section className="rc-card rc-fade-up rounded-2xl p-5 backdrop-blur lg:col-span-3">
+          <section className="rc-card rc-fade-up rounded-3xl p-6 lg:col-span-3">
             <h2 className="mb-1 text-sm font-semibold text-slate-100">网络与传输</h2>
-            <p className="mb-4 text-xs text-slate-500">构建期配置；平台：{getPlatform().kind}</p>
+            <p className="mb-4 text-xs text-slate-400">构建期配置 · 平台：{getPlatform().kind}</p>
             <dl className="grid gap-3 sm:grid-cols-3">
-              <div className="rounded-lg border border-slate-800 bg-slate-950/40 p-3">
-                <dt className="text-[11px] text-slate-500">API</dt>
-                <dd className="mt-1 break-all text-xs text-slate-200">{API_BASE_URL}</dd>
+              <div className="rounded-2xl border border-slate-500/15 bg-slate-950/35 p-3.5">
+                <dt className="text-[11px] text-slate-400">API</dt>
+                <dd className="mt-1 break-all font-mono text-xs text-slate-200">{API_BASE_URL}</dd>
               </div>
-              <div className="rounded-lg border border-slate-800 bg-slate-950/40 p-3">
-                <dt className="text-[11px] text-slate-500">WebSocket</dt>
-                <dd className="mt-1 break-all text-xs text-slate-200">{WS_URL}</dd>
+              <div className="rounded-2xl border border-slate-500/15 bg-slate-950/35 p-3.5">
+                <dt className="text-[11px] text-slate-400">WebSocket</dt>
+                <dd className="mt-1 break-all font-mono text-xs text-slate-200">{WS_URL}</dd>
               </div>
-              <div className="rounded-lg border border-slate-800 bg-slate-950/40 p-3">
-                <dt className="text-[11px] text-slate-500">TCP（{TCP_TLS ? 'TLS' : '明文'}）</dt>
-                <dd className="mt-1 break-all text-xs text-slate-200">{TCP_URL}</dd>
+              <div className="rounded-2xl border border-slate-500/15 bg-slate-950/35 p-3.5">
+                <dt className="text-[11px] text-slate-400">TCP（{TCP_TLS ? 'TLS 1.3' : '明文'}）</dt>
+                <dd className="mt-1 break-all font-mono text-xs text-slate-200">{TCP_URL}</dd>
               </div>
             </dl>
           </section>

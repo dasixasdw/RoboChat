@@ -42,7 +42,7 @@ function hexToRgb(hex: string): [number, number, number] {
           .join('')
       : normalized;
   const num = Number.parseInt(full.slice(0, 6), 16);
-  if (Number.isNaN(num) || full.length < 6) return [7, 11, 20];
+  if (Number.isNaN(num) || full.length < 6) return [7, 11, 22];
   return [(num >> 16) & 0xff, (num >> 8) & 0xff, num & 0xff];
 }
 
@@ -67,8 +67,8 @@ export function slateShades(appBackground: string): Record<string, string> {
 
 /**
  * 把主题写到根元素 CSS 变量上：
- * - `--app-background` 控制整体背景（body / 侧栏 / 主区域）；
- * - slate 色阶随背景明暗整体切换（保证文字可读、卡片协调）；
+ * - `--app-background` 控制整体背景底色；
+ * - slate 色阶与流动极光渐变、毛玻璃卡片变量随明暗自动协调切换；
  * - 气泡背景及其前景文字分别写入 `--bubble-*` 变量。
  */
 export function applyTheme(colors: ThemeColors): void {
@@ -84,38 +84,59 @@ export function applyTheme(colors: ThemeColors): void {
   root.style.setProperty('--bubble-received-bg', colors.bubbleReceived);
   root.style.setProperty('--bubble-received-fg', themeContrast(colors.bubbleReceived));
 
-  // 量化线场表面与线框随深浅主题自适应，保持高对比度与可读性
   if (isLight) {
-    root.style.setProperty('--qlf-rail-bg', 'rgb(248 250 252 / 0.94)');
-    root.style.setProperty('--qlf-sidebar-bg', 'rgb(255 255 255 / 0.88)');
-    root.style.setProperty('--qlf-topbar-bg', 'rgb(255 255 255 / 0.84)');
-    root.style.setProperty('--qlf-surface', 'rgb(255 255 255 / 0.92)');
-    root.style.setProperty('--qlf-surface-strong', 'rgb(255 255 255 / 0.98)');
-    root.style.setProperty('--qlf-border', 'rgb(203 213 225 / 0.85)');
-    root.style.setProperty('--qlf-border-strong', 'rgb(79 70 229 / 0.45)');
-    root.style.setProperty('--qlf-grid-line', 'rgb(15 23 42 / 0.045)');
-    root.style.setProperty('--qlf-field-line-1', 'rgb(79 70 229 / 0.045)');
-    root.style.setProperty('--qlf-field-line-2', 'rgb(8 145 178 / 0.04)');
-    root.style.setProperty('--rc-card-border', 'rgb(203 213 225 / 0.9)');
+    root.style.setProperty('--aurora-c1', 'rgb(99 102 241 / 0.2)');
+    root.style.setProperty('--aurora-c2', 'rgb(14 165 233 / 0.2)');
+    root.style.setProperty('--aurora-c3', 'rgb(192 132 252 / 0.18)');
+    root.style.setProperty('--aurora-c4', 'rgb(45 212 191 / 0.12)');
+    root.style.setProperty('--rc-rail-bg', 'rgb(255 255 255 / 0.72)');
+    root.style.setProperty('--rc-sidebar-bg', 'rgb(255 255 255 / 0.68)');
+    root.style.setProperty('--rc-topbar-bg', 'rgb(255 255 255 / 0.72)');
+    root.style.setProperty('--rc-surface', 'rgb(255 255 255 / 0.78)');
+    root.style.setProperty('--rc-surface-strong', 'rgb(255 255 255 / 0.94)');
+    root.style.setProperty('--rc-border', 'rgb(148 163 184 / 0.32)');
+    root.style.setProperty('--rc-border-hover', 'rgb(99 102 241 / 0.42)');
+    root.style.setProperty('--rc-input-bg', 'rgb(255 255 255 / 0.78)');
+    root.style.setProperty('--rc-pill-bg', 'rgb(241 245 249 / 0.78)');
+    root.style.setProperty('--rc-card-border', 'rgb(148 163 184 / 0.3)');
     root.style.setProperty(
       '--rc-card-bg',
-      'linear-gradient(160deg, rgb(255 255 255 / 0.96), rgb(248 250 252 / 0.94))',
+      'linear-gradient(155deg, rgb(255 255 255 / 0.88), rgb(248 250 252 / 0.8))',
+    );
+    root.style.setProperty(
+      '--rc-card-shadow',
+      '0 20px 50px -28px rgb(15 23 42 / 0.16), inset 0 1px 0 rgb(255 255 255 / 0.9)',
+    );
+    root.style.setProperty(
+      '--rc-card-shadow-hover',
+      '0 26px 60px -28px rgb(79 70 229 / 0.2), 0 0 0 1px rgb(99 102 241 / 0.16), inset 0 1px 0 rgb(255 255 255 / 0.95)',
     );
   } else {
-    root.style.setProperty('--qlf-rail-bg', 'rgb(5 8 17 / 0.92)');
-    root.style.setProperty('--qlf-sidebar-bg', 'rgb(8 13 24 / 0.86)');
-    root.style.setProperty('--qlf-topbar-bg', 'rgb(8 13 24 / 0.78)');
-    root.style.setProperty('--qlf-surface', 'rgb(11 17 31 / 0.82)');
-    root.style.setProperty('--qlf-surface-strong', 'rgb(15 23 42 / 0.94)');
-    root.style.setProperty('--qlf-border', 'rgb(51 65 85 / 0.55)');
-    root.style.setProperty('--qlf-border-strong', 'rgb(99 102 241 / 0.42)');
-    root.style.setProperty('--qlf-grid-line', 'rgb(148 163 184 / 0.055)');
-    root.style.setProperty('--qlf-field-line-1', 'rgb(129 140 248 / 0.045)');
-    root.style.setProperty('--qlf-field-line-2', 'rgb(34 211 238 / 0.038)');
-    root.style.setProperty('--rc-card-border', 'rgb(51 65 85 / 0.62)');
+    root.style.setProperty('--aurora-c1', 'rgb(99 102 241 / 0.34)');
+    root.style.setProperty('--aurora-c2', 'rgb(14 165 233 / 0.28)');
+    root.style.setProperty('--aurora-c3', 'rgb(168 85 247 / 0.24)');
+    root.style.setProperty('--aurora-c4', 'rgb(45 212 191 / 0.16)');
+    root.style.setProperty('--rc-rail-bg', 'rgb(9 14 28 / 0.72)');
+    root.style.setProperty('--rc-sidebar-bg', 'rgb(11 17 33 / 0.66)');
+    root.style.setProperty('--rc-topbar-bg', 'rgb(11 17 33 / 0.62)');
+    root.style.setProperty('--rc-surface', 'rgb(15 23 42 / 0.68)');
+    root.style.setProperty('--rc-surface-strong', 'rgb(15 23 42 / 0.86)');
+    root.style.setProperty('--rc-border', 'rgb(148 163 184 / 0.14)');
+    root.style.setProperty('--rc-border-hover', 'rgb(129 140 248 / 0.38)');
+    root.style.setProperty('--rc-input-bg', 'rgb(8 13 26 / 0.62)');
+    root.style.setProperty('--rc-pill-bg', 'rgb(15 23 42 / 0.56)');
+    root.style.setProperty('--rc-card-border', 'rgb(148 163 184 / 0.16)');
     root.style.setProperty(
       '--rc-card-bg',
-      'linear-gradient(160deg, rgb(13 20 37 / 0.92), rgb(6 10 21 / 0.9))',
+      'linear-gradient(155deg, rgb(17 25 46 / 0.78), rgb(9 14 28 / 0.74))',
+    );
+    root.style.setProperty(
+      '--rc-card-shadow',
+      '0 24px 60px -32px rgb(2 6 23 / 0.85), inset 0 1px 0 rgb(255 255 255 / 0.08)',
+    );
+    root.style.setProperty(
+      '--rc-card-shadow-hover',
+      '0 30px 72px -32px rgb(2 6 23 / 0.92), 0 0 0 1px rgb(99 102 241 / 0.18), inset 0 1px 0 rgb(255 255 255 / 0.12)',
     );
   }
 }

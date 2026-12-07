@@ -1,6 +1,5 @@
 import type { ConversationOut, UserOut } from '@robochat/api-client';
-import type { CipherEnvelopeV2 } from '@robochat/crypto';
-import type { MessageAck, OutboxMessageInput, SyncEngine, SyncMessage } from '@robochat/client-core';
+import type { SyncEngine, SyncMessage } from '@robochat/client-core';
 import type { MessageCompletedData, MessageDeltaData, MessageFailedData } from '@robochat/ws-protocol';
 import { createClientId } from '@robochat/shared';
 import { Button } from '@robochat/ui';
@@ -8,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { apiClient, fetchMe } from '../../features/auth/api';
+import { ParticleLogoCanvas } from '../../features/brand/ParticleLogoCanvas';
 import { safeImageMimeForBytes } from '../../features/files/image';
 import { useAuthStore } from '../../features/auth/store';
 import { useProfileStore } from '../../features/profile/preferences';
@@ -50,7 +50,6 @@ import {
   createUserScopedCache,
   toKeyValueStorage,
 } from '../../features/chat/sync/adapters';
-import { createOwnedSyncEngine } from '../../features/chat/sync/engineFactory';
 import {
   mergeMessagesByConversation,
   restoreAndSync,
@@ -59,12 +58,18 @@ import {
 import { mapSyncMessageToChatMessage } from '../../features/chat/sync/mappers';
 import { ConnectionBadge, type ConnectionStatus } from '../../features/chat/connection/ConnectionBadge';
 import {
+  ensureAppSessionRuntime,
+  getAppSyncEngine,
+  registerPendingFileLink,
+  setOutboxUiHandlers,
+  stopAppSessionRuntime,
+  subscribeSyncSnapshot,
+} from '../../features/chat/connection/appSessionRuntime';
+import {
   enqueueMessage,
   flushOutbox,
   retryOutboxMessage,
   sendRawEvent,
-  startRuntime,
-  stopRuntime,
   subscribeServerEvents,
   useRuntimeStore,
 } from '../../features/chat/connection/runtimeManager';
@@ -150,58 +155,56 @@ function Sidebar({
         );
 
   return (
-    <aside className="qlf-sidebar flex w-72 shrink-0 flex-col">
+    <aside className="rc-sidebar flex w-[288px] shrink-0 flex-col">
       <button
         type="button"
         onClick={() => navigate('/profile')}
-        className="flex h-[4.5rem] shrink-0 items-center gap-3 border-b border-slate-800/80 px-4 text-left transition hover:bg-slate-800/35"
+        className="flex h-[4.5rem] shrink-0 items-center gap-3 border-b border-slate-500/15 px-4 text-left transition hover:bg-white/[0.04]"
         aria-label="进入个人主页"
       >
         {avatarDataUrl !== null ? (
           <img
             src={avatarDataUrl}
             alt="头像"
-            className="size-9 shrink-0 rounded-xl object-cover ring-1 ring-slate-700"
+            className="size-10 shrink-0 rounded-2xl object-cover ring-1 ring-slate-500/30"
           />
         ) : (
-          <div className="grid size-9 shrink-0 place-items-center rounded-xl border border-indigo-400/35 bg-gradient-to-br from-indigo-500/25 to-cyan-500/15 text-sm font-semibold text-cyan-200">
+          <div className="grid size-10 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-indigo-500/35 via-violet-500/30 to-sky-400/30 text-sm font-semibold text-white ring-1 ring-white/10">
             {effectiveName.slice(0, 1).toUpperCase()}
           </div>
         )}
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold text-slate-100">{effectiveName}</p>
-          <p className="truncate font-mono text-[11px] text-slate-500">@{user.username}</p>
+          <p className="truncate text-[11px] text-slate-400">@{user.username}</p>
         </div>
-        <span className="qlf-tag text-cyan-300/80">E2EE</span>
+        <span className="rc-pill text-[10px] text-sky-300">E2EE</span>
       </button>
 
-      <div className="flex min-h-0 flex-1 flex-col p-3">
-        <div className="mb-2.5 flex shrink-0 items-center justify-between px-1">
+      <div className="flex min-h-0 flex-1 flex-col p-3.5">
+        <div className="mb-3 flex shrink-0 items-center justify-between px-1">
           <div className="flex items-center gap-2">
-            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
-              会话
-            </p>
-            <span className="font-mono text-[10px] tabular-nums text-slate-500">
+            <p className="text-xs font-semibold tracking-wide text-slate-300">会话</p>
+            <span className="rc-pill px-2 py-0 font-mono text-[10px] tabular-nums text-slate-400">
               {visibleConversations.length}
             </span>
           </div>
           <Button
             variant="secondary"
             onClick={onNewConversation}
-            className="px-2.5 py-1 text-[11px]"
+            className="px-3 py-1 text-[11px]"
           >
             新建
           </Button>
         </div>
 
-        <div className="relative mb-2.5 shrink-0">
+        <div className="relative mb-3 shrink-0">
           <input
             type="search"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="搜索会话或消息预览…"
             aria-label="搜索会话"
-            className="qlf-input w-full rounded-lg px-3 py-1.5 text-xs placeholder:text-slate-500"
+            className="rc-input w-full rounded-xl px-3.5 py-2 text-xs placeholder:text-slate-400/80"
           />
         </div>
 
@@ -287,8 +290,6 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
   const draftsByConversation = useStreamingStore((state) => state.draftsByConversation);
   const notificationsEnabled = useNotificationSettings((state) => state.enabled);
   const retryingRef = useRef<Set<string>>(new Set());
-  // client_msg_id → file_id：上传完成后待 ACK 回填 message_id（M3-FILES-CHAT-12）
-  const pendingFileLinksRef = useRef<Map<string, string>>(new Map());
   const decryptingRef = useRef<Set<string>>(new Set());
   const aiOpRef = useRef<Map<string, { runId: string; type: 'cancel' | 'retry' }>>(new Map());
   const peerTitleCacheRef = useRef<Map<string, string>>(new Map());
@@ -299,25 +300,11 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
   const historyLoadingRef = useRef(false);
   const historyEndRef = useRef(false);
   const conversationsRef = useRef<ConversationSummary[]>([]);
-  const syncEngineRef = useRef<SyncEngine | null>(null);
-  const syncEngineOwnerRef = useRef<string>('');
   const syncSeqRef = useRef(0);
   const sessionGenerationRef = useRef(0);
 
   function getSyncEngine(userId: string): SyncEngine {
-    if (syncEngineRef.current === null || syncEngineOwnerRef.current !== userId) {
-      syncEngineOwnerRef.current = userId;
-      syncEngineRef.current = createOwnedSyncEngine(
-        userId,
-        (snapshot) => {
-          const ui = snapshotToUiState(snapshot);
-          setConversations(ui.conversations);
-          setMessagesByConversation((prev) => mergeMessagesByConversation(ui.messagesByConversation, prev));
-        },
-        () => useAuthStore.getState().user?.id ?? '',
-      );
-    }
-    return syncEngineRef.current;
+    return getAppSyncEngine(userId);
   }
 
   const startSync = useCallback(() => {
@@ -378,10 +365,6 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
       .catch(() => setPlatformVersion('unknown'));
   }, []);
 
-  useEffect(() => {
-    startSync();
-  }, [startSync]);
-
   // 账号会话代次：每次账号上下文变化使旧异步任务失效（A→B→A 防护）。
   useEffect(() => {
     sessionGenerationRef.current += 1;
@@ -396,60 +379,44 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
     setStickerPanelOpen(false);
   }, [user?.id]);
 
-  // WebSocket runtime：登录时启动，退出/卸载时停止；outbox 由 runtime 统一冲刷。
+  // 绑定应用级长连接与同步快照（须早于 startSync 注册监听）：切页卸载 ChatPage 时仅解绑 UI 回调，不中断全局在线连接。
   useEffect(() => {
     const userId = user?.id;
     if (userId == null) {
-      stopRuntime();
+      stopAppSessionRuntime();
       return;
     }
     const gen = sessionGenerationRef.current;
-    const engine = getSyncEngine(userId);
-    const cache = createUserScopedCache(toKeyValueStorage(getPlatform().storage), userId);
-    if (cache === null) return;
-    const transport = createSyncTransport();
-    void startRuntime(userId, {
-      engine,
-      cache,
-      transport,
-      onOutboxFailed: (item) => {
+    const unsubscribeSnapshot = subscribeSyncSnapshot(userId, (snapshot) => {
+      if (gen !== sessionGenerationRef.current) return;
+      const ui = snapshotToUiState(snapshot);
+      setConversations(ui.conversations);
+      setMessagesByConversation((prev) =>
+        mergeMessagesByConversation(ui.messagesByConversation, prev),
+      );
+    });
+    const unsetHandlers = setOutboxUiHandlers({
+      onAck: (conversationId, clientMsgId, sent) => {
+        if (gen !== sessionGenerationRef.current) return;
+        setMessagesByConversation((prev) => ackMessage(prev, conversationId, clientMsgId, sent));
+      },
+      onFailed: (item) => {
         if (gen !== sessionGenerationRef.current) return;
         setMessagesByConversation((prev) =>
           updateMessageSendState(prev, item.conversation_id, item.client_msg_id, 'failed'),
         );
       },
-      outboxSender: {
-        async send(item: OutboxMessageInput): Promise<MessageAck> {
-          const sent = await apiClient.sendMessage(item.conversation_id, {
-            client_msg_id: item.client_msg_id,
-            kind: (item.kind ?? 'text') as 'text' | 'file' | 'image',
-            content: item.content as CipherEnvelopeV2,
-            mentions: item.mentions,
-          });
-          if (gen === sessionGenerationRef.current) {
-            setMessagesByConversation((prev) =>
-              ackMessage(prev, item.conversation_id, item.client_msg_id, sent),
-            );
-          }
-          // ACK 后把文件绑定到消息（message_id 回填），失败不阻塞发送（M3-FILES-CHAT-12）
-          const fileId = pendingFileLinksRef.current.get(item.client_msg_id);
-          if (fileId != null) {
-            pendingFileLinksRef.current.delete(item.client_msg_id);
-            void apiClient.linkFile(fileId, sent.id).catch(() => undefined);
-          }
-          return {
-            client_msg_id: sent.client_msg_id ?? item.client_msg_id,
-            message_id: sent.id,
-            seq: sent.seq,
-            created_at: sent.created_at,
-          };
-        },
-      },
     });
+    ensureAppSessionRuntime(userId);
     return () => {
-      stopRuntime();
+      unsubscribeSnapshot();
+      unsetHandlers();
     };
   }, [user?.id]);
+
+  useEffect(() => {
+    startSync();
+  }, [startSync]);
 
   useEffect(() => {
     return () => {
@@ -741,7 +708,7 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
         if (gen !== sessionGenerationRef.current) return;
         if (useAuthStore.getState().user?.id !== userId) return;
         // 2. 回填发送者本地的文件元数据（含文件密钥），否则自己也无法下载（M3-FILES-CHAT-9/12）
-        pendingFileLinksRef.current.set(clientMsgId, payload.fileId);
+        registerPendingFileLink(clientMsgId, payload.fileId);
         setMessagesByConversation((prev) =>
           updateMessageFileByClientId(prev, conversationId, clientMsgId, {
             fileId: payload.fileId,
@@ -786,7 +753,7 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
         const { envelopeText, payload } = await uploadEncryptedImageForChat(file, conversationId);
         if (gen !== sessionGenerationRef.current) return;
         if (useAuthStore.getState().user?.id !== userId) return;
-        pendingFileLinksRef.current.set(clientMsgId, payload.fileId);
+        registerPendingFileLink(clientMsgId, payload.fileId);
         const meta = payloadToImageMeta(payload);
         setMessagesByConversation((prev) =>
           updateMessageImageByClientId(prev, conversationId, clientMsgId, meta),
@@ -992,7 +959,8 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
   }
 
   function engineForUser(): SyncEngine | null {
-    return syncEngineRef.current;
+    const userId = useAuthStore.getState().user?.id ?? null;
+    return userId !== null ? getAppSyncEngine(userId) : null;
   }
   useEffect(() => {
     if (recallError === null) return;
@@ -1354,12 +1322,12 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
         onRetryConversations={handleRetryConversations}
         onNewConversation={() => setShowNewConversation(true)}
       />
-      <main className="app-background flex min-w-0 flex-1 flex-col">
-        <header className="qlf-topbar flex h-[4.5rem] shrink-0 items-center justify-between gap-4 px-6">
+      <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-transparent">
+        <header className="rc-topbar relative z-20 flex h-[4.5rem] shrink-0 items-center justify-between gap-4 px-6">
           <div className="min-w-0">
             {activeConversation !== null ? (
               <div className="flex items-center gap-3">
-                <div className="grid size-9 shrink-0 place-items-center rounded-xl border border-cyan-400/30 bg-indigo-500/15 font-mono text-xs font-semibold text-cyan-200">
+                <div className="grid size-10 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-indigo-500/35 via-violet-500/30 to-sky-400/30 text-sm font-semibold text-white ring-1 ring-white/10">
                   {(activeConversation.title.charAt(0) || '?').toUpperCase()}
                 </div>
                 <div className="min-w-0">
@@ -1367,8 +1335,8 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
                     <h1 className="truncate text-sm font-semibold text-slate-100">
                       {activeConversation.title}
                     </h1>
-                    <span className="qlf-tag text-slate-400">
-                      {activeConversation.type === 'group' ? 'GROUP' : 'DIRECT'}
+                    <span className="rc-pill text-[10px] text-slate-300">
+                      {activeConversation.type === 'group' ? '群聊' : '单聊'}
                     </span>
                   </div>
                   <p className="mt-0.5 text-xs text-slate-400">
@@ -1380,7 +1348,7 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
             ) : (
               <div>
                 <h1 className="text-sm font-semibold text-slate-100">聊天主界面</h1>
-                <p className="mt-0.5 font-mono text-xs text-slate-500">
+                <p className="mt-0.5 text-xs text-slate-400">
                   {getPlatform().kind} · v{platformVersion || '…'}
                 </p>
               </div>
@@ -1419,62 +1387,66 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
         </header>
 
         {recallError !== null ? (
-          <p role="alert" className="border-b border-red-500/20 bg-red-500/10 px-6 py-2 text-xs text-red-300">
+          <p role="alert" className="relative z-20 border-b border-red-500/20 bg-red-500/10 px-6 py-2 text-xs text-red-300">
             {recallError}
           </p>
         ) : null}
 
-        {activeConversation !== null ? (
-          <MessageList
-            messages={currentMessages}
-            currentUserId={user.id}
-            onRetry={handleRetry}
-            onRecall={(message) => void handleRecall(message)}
-            peerReadSeq={selectedConversationId !== null ? (peerReadSeqs[selectedConversationId] ?? 0) : 0}
-            onDownloadFile={(message) => void handleDownloadFile(message)}
-            onSaveSticker={(message) => void handleSaveSticker(message)}
-            onLoadOlder={loadOlderMessages}
-            loadingOlder={historyStatus === 'loading'}
-            historyError={historyStatus === 'error'}
-            streamingDrafts={currentDrafts}
-            onCancelDraft={handleCancelDraft}
-            onRetryDraft={handleRetryDraft}
-          />
-        ) : (
-          <div className="flex flex-1 items-center justify-center p-8">
-            <div className="rc-card qlf-corners qlf-grid-surface relative w-full max-w-md overflow-hidden rounded-2xl p-8 text-center">
-              <div className="qlf-scanline" aria-hidden="true" />
-              <div className="relative z-10 flex flex-col items-center">
-                <div className="mb-4 grid size-14 place-items-center rounded-2xl border border-cyan-400/35 bg-slate-950/70">
-                  <div className="qlf-signal qlf-signal-live" aria-hidden="true">
-                    <span className="h-[6px] w-[1.5px] bg-indigo-400/80" />
-                    <span className="h-[10px] w-[2px] bg-indigo-300" />
-                    <span className="h-[14px] w-[2.5px] bg-cyan-300" />
-                    <span className="h-[9px] w-[3px] bg-cyan-400/85" />
-                  </div>
-                </div>
-                <p className="font-mono text-[10px] tracking-[0.2em] text-cyan-300/80">
-                  QUANTIZED LINE FIELD // IDLE
+        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+          {/* 聊天主区常驻物理粒子互动背景：无会话时全亮度展现 Logo，对话中切换为通透轻柔水印 + 全场互动粒子 */}
+          <div className="pointer-events-none absolute inset-0 z-0">
+            <ParticleLogoCanvas
+              compact
+              globalPointer
+              subtle={activeConversation !== null}
+              title="RoboChat"
+              subtitle=""
+            />
+          </div>
+
+          {activeConversation !== null ? (
+            <div className="relative z-10 flex min-h-0 flex-1 flex-col">
+              <MessageList
+                messages={currentMessages}
+                currentUserId={user.id}
+                onRetry={handleRetry}
+                onRecall={(message) => void handleRecall(message)}
+                peerReadSeq={selectedConversationId !== null ? (peerReadSeqs[selectedConversationId] ?? 0) : 0}
+                onDownloadFile={(message) => void handleDownloadFile(message)}
+                onSaveSticker={(message) => void handleSaveSticker(message)}
+                onLoadOlder={loadOlderMessages}
+                loadingOlder={historyStatus === 'loading'}
+                historyError={historyStatus === 'error'}
+                streamingDrafts={currentDrafts}
+                onCancelDraft={handleCancelDraft}
+                onRetryDraft={handleRetryDraft}
+              />
+            </div>
+          ) : (
+            <div className="relative z-10 flex flex-1 flex-col items-center justify-end overflow-hidden p-8 pb-14">
+              <div className="relative z-10 flex flex-col items-center text-center">
+                <p className="text-sm font-medium text-slate-200">暂无会话，选择一个会话开始聊天</p>
+                <p className="mt-1 text-xs text-slate-400">
+                  划过背景粒子徽标体验互动，或从左侧开启端到端加密对话
                 </p>
-                <p className="mt-2 text-sm text-slate-300">暂无会话，选择一个会话开始聊天</p>
-                <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+                <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
                   <Button
                     variant="primary"
-                    className="px-3.5 py-1.5 text-xs"
+                    className="px-4 py-2 text-xs"
                     onClick={() => setShowNewConversation(true)}
                   >
                     新建会话
                   </Button>
                   <Button
                     variant="secondary"
-                    className="px-3.5 py-1.5 text-xs"
+                    className="px-4 py-2 text-xs"
                     onClick={() => navigate('/ai')}
                   >
                     AI 助手
                   </Button>
                   <Button
                     variant="secondary"
-                    className="px-3.5 py-1.5 text-xs"
+                    className="px-4 py-2 text-xs"
                     onClick={() => navigate('/files')}
                   >
                     文件传输
@@ -1482,11 +1454,10 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
                 </div>
               </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {activeConversation !== null || fileNotice !== null || conversationNotice !== null ? (
-          <div className="border-t border-slate-800 p-4">
+          {activeConversation !== null || fileNotice !== null || conversationNotice !== null ? (
+            <div className="relative z-20 border-t border-slate-500/15 bg-slate-950/25 px-5 py-4 backdrop-blur-md">
             {fileNotice !== null ? (
               <div className="mb-2 flex items-center justify-between rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-200">
                 <span>{fileNotice}</span>
@@ -1558,8 +1529,9 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
                 />
               </>
             ) : null}
-          </div>
-        ) : null}
+            </div>
+          ) : null}
+        </div>
       </main>
       {showNewConversation ? (
         <NewConversationDialog
