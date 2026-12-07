@@ -50,6 +50,14 @@ export type BotCreateRequest = Schemas['BotCreateRequest'];
 export type BotUpdateRequest = Schemas['BotUpdateRequest'];
 export type BotBindRequest = Schemas['BotBindRequest'];
 export type BotTrigger = BotBindRequest['trigger'];
+export type BotExtensionCatalogOut = Schemas['BotExtensionCatalogOut'];
+export type BotPluginSpec = Schemas['BotPluginSpec'];
+export type BotSkillSpec = Schemas['BotSkillSpec'];
+export type BotMcpServerSpec = Schemas['BotMcpServerSpec'];
+export type BuiltinToolOut = Schemas['BuiltinToolOut'];
+export type McpProbeRequest = Schemas['McpProbeRequest'];
+export type McpProbeOut = Schemas['McpProbeOut'];
+export type McpToolSummaryOut = Schemas['McpToolSummaryOut'];
 export type AIChatRequest = Schemas['AIChatRequest'];
 export type AIChatOut = Schemas['AIChatOut'];
 export type AIConfigOut = Schemas['AIConfigOut'];
@@ -415,6 +423,28 @@ export class ApiClient {
   unbindBot(conversationId: string, botId: string): Promise<void> {
     return this.request<void>(`/api/v1/conversations/${conversationId}/bots/${botId}`, {
       method: 'DELETE',
+    });
+  }
+
+  /** 查询服务端本地扩展目录（Plugins / Skills / MCP）与内置工具目录。 */
+  getBotExtensionCatalog(): Promise<BotExtensionCatalogOut> {
+    return this.request<BotExtensionCatalogOut>('/api/v1/bots/extensions/catalog', {
+      method: 'GET',
+    });
+  }
+
+  /** 热重载服务端本地扩展目录（重新扫描 skills/plugins/mcp.json）。 */
+  reloadBotExtensionCatalog(): Promise<BotExtensionCatalogOut> {
+    return this.request<BotExtensionCatalogOut>('/api/v1/bots/extensions/reload', {
+      method: 'POST',
+    });
+  }
+
+  /** 探测 MCP Server 连通性与可用工具列表。 */
+  probeBotMcp(payload: McpProbeRequest): Promise<McpProbeOut> {
+    return this.request<McpProbeOut>('/api/v1/bots/extensions/mcp/probe', {
+      method: 'POST',
+      body: payload,
     });
   }
 

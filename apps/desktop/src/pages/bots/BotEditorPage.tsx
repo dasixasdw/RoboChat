@@ -1,15 +1,32 @@
-import type { BotCreateRequest, BotOut, BotUpdateRequest } from '@robochat/api-client';
+import type {
+  BotCreateRequest,
+  BotExtensionCatalogOut,
+  BotOut,
+  BotUpdateRequest,
+  McpProbeOut,
+  McpProbeRequest,
+} from '@robochat/api-client';
 import { Button } from '@robochat/ui';
-import { useEffect, useMemo, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 
 import { apiClient } from '../../features/auth/api';
+import {
+  emptyBotExtensions,
+  mergeBotParams,
+  splitBotParams,
+  type BotExtensionsConfig,
+} from '../../features/bots/localExtensions';
+import { BotExtensionsPanel } from './BotExtensionsPanel';
 
 export interface BotEditorPageProps {
   /** 测试注入 */
   getBot?: (botId: string) => Promise<BotOut>;
   createBot?: (payload: BotCreateRequest) => Promise<BotOut>;
   updateBot?: (botId: string, payload: BotUpdateRequest) => Promise<BotOut>;
+  getExtensionCatalog?: () => Promise<BotExtensionCatalogOut>;
+  reloadExtensionCatalog?: () => Promise<BotExtensionCatalogOut>;
+  probeMcp?: (payload: McpProbeRequest) => Promise<McpProbeOut>;
 }
 
 type LoadStatus = 'loading' | 'ready' | 'error';
@@ -20,12 +37,19 @@ function optionalText(value: string): string | null {
 }
 
 /**
- * Bot 创建 / 编辑页（M2-UI-1）。
+ * Bot 创建 / 编辑页（M2-UI-1 + Plugins / Skills / MCP 本地装载）。
  *
  * 创建走 `/bots/new`，编辑走 `/bots/:botId/edit`（`useParams().botId` 区分）。
  * 创建时显式传入 `enabled`（契约要求必填，默认 true）。
  */
-export function BotEditorPage({ getBot, createBot, updateBot }: BotEditorPageProps = {}) {
+export function BotEditorPage({
+  getBot,
+  createBot,
+  updateBot,
+  getExtensionCatalog,
+  reloadExtensionCatalog,
+  probeMcp,
+}: BotEditorPageProps = {}) {
   const navigate = useNavigate();
   const { botId } = useParams();
   const isEdit = botId !== undefined && botId.length > 0;
@@ -33,6 +57,18 @@ export function BotEditorPage({ getBot, createBot, updateBot }: BotEditorPagePro
   const doCreate = createBot ?? ((payload: BotCreateRequest) => apiClient.createBot(payload));
   const doUpdate =
     updateBot ?? ((id: string, payload: BotUpdateRequest) => apiClient.updateBot(id, payload));
+  const doGetCatalog = useMemo(
+    () => getExtensionCatalog ?? (() => apiClient.getBotExtensionCatalog()),
+    [getExtensionCatalog],
+  );
+  const doReloadCatalog = useMemo(
+    () => reloadExtensionCatalog ?? (() => apiClient.reloadBotExtensionCatalog()),
+    [reloadExtensionCatalog],
+  );
+  const doProbeMcp = useMemo(
+    () => probeMcp ?? ((payload: McpProbeRequest) => apiClient.probeBotMcp(payload)),
+    [probeMcp],
+  );
 
   const [status, setStatus] = useState<LoadStatus>(isEdit ? 'loading' : 'ready');
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -46,6 +82,32 @@ export function BotEditorPage({ getBot, createBot, updateBot }: BotEditorPagePro
   const [systemPrompt, setSystemPrompt] = useState('');
   const [paramsText, setParamsText] = useState('');
   const [enabled, setEnabled] = useState(true);
+  const [tools, setTools] = useState<string[]>([]);
+  const [extensions, setExtensions] = useState<BotExtensionsConfig>(emptyBotExtensions);
+
+  const [catalog, setCatalog] = useState<BotExtensionCatalogOut | null>(null);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+
+  const loadCatalog = useCallback(
+    async (reload: boolean) => {
+      setCatalogLoading(true);
+      setCatalogError(null);
+      try {
+        const out = reload ? await doReloadCatalog() : await doGetCatalog();
+        setCatalog(out);
+      } catch (cause) {
+        setCatalogError(cause instanceof Error ? cause.message : '加载扩展目录失败');
+      } finally {
+        setCatalogLoading(false);
+      }
+    },
+    [doGetCatalog, doReloadCatalog],
+  );
+
+  useEffect(() => {
+    void loadCatalog(false);
+  }, [loadCatalog]);
 
   useEffect(() => {
     if (!isEdit) return;
@@ -53,13 +115,18 @@ export function BotEditorPage({ getBot, createBot, updateBot }: BotEditorPagePro
     doGet(botId)
       .then((bot) => {
         if (cancelled) return;
+        const { samplingParams, extensions: parsedExt } = splitBotParams(bot.params);
         setName(bot.name);
         setAvatarUrl(bot.avatar_url ?? '');
         setProvider(bot.provider ?? '');
         setModel(bot.model ?? '');
         setSystemPrompt(bot.system_prompt ?? '');
-        setParamsText(bot.params != null ? JSON.stringify(bot.params, null, 2) : '');
+        setParamsText(
+          Object.keys(samplingParams).length > 0 ? JSON.stringify(samplingParams, null, 2) : '',
+        );
         setEnabled(bot.enabled);
+        setTools(Array.isArray(bot.tools) ? bot.tools : []);
+        setExtensions(parsedExt);
         setStatus('ready');
       })
       .catch((cause: unknown) => {
@@ -79,7 +146,7 @@ export function BotEditorPage({ getBot, createBot, updateBot }: BotEditorPagePro
       return;
     }
 
-    let params: Record<string, unknown> | undefined;
+    let samplingParams: Record<string, unknown> | undefined;
     const paramsRaw = paramsText.trim();
     if (paramsRaw.length > 0) {
       try {
@@ -88,12 +155,14 @@ export function BotEditorPage({ getBot, createBot, updateBot }: BotEditorPagePro
           setSubmitError('采样参数需为 JSON 对象');
           return;
         }
-        params = parsed as Record<string, unknown>;
+        samplingParams = parsed as Record<string, unknown>;
       } catch {
         setSubmitError('采样参数 JSON 格式错误');
         return;
       }
     }
+
+    const mergedParams = mergeBotParams(samplingParams, extensions);
 
     setSaving(true);
     setSubmitError(null);
@@ -106,7 +175,8 @@ export function BotEditorPage({ getBot, createBot, updateBot }: BotEditorPagePro
           provider: optionalText(provider),
           model: optionalText(model),
           system_prompt: optionalText(systemPrompt),
-          params,
+          params: mergedParams ?? {},
+          tools,
           enabled,
         });
       } else {
@@ -116,7 +186,8 @@ export function BotEditorPage({ getBot, createBot, updateBot }: BotEditorPagePro
           provider: optionalText(provider),
           model: optionalText(model),
           system_prompt: optionalText(systemPrompt),
-          params,
+          params: mergedParams,
+          tools: tools.length > 0 ? tools : undefined,
           enabled,
         });
       }
@@ -156,8 +227,8 @@ export function BotEditorPage({ getBot, createBot, updateBot }: BotEditorPagePro
   }
 
   return (
-    <div className="flex h-full items-center justify-center app-background px-6 py-8">
-      <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900/70 p-6 shadow-2xl backdrop-blur">
+    <div className="h-full overflow-y-auto app-background px-6 py-8">
+      <div className="mx-auto w-full max-w-3xl rounded-2xl border border-slate-800 bg-slate-900/75 p-6 shadow-2xl backdrop-blur">
         <header className="mb-6 flex items-center justify-between">
           <h1 className="text-lg font-semibold text-slate-100">{heading}</h1>
           <Link to="/bots" className="text-xs text-indigo-300 transition hover:text-indigo-200">
@@ -172,27 +243,29 @@ export function BotEditorPage({ getBot, createBot, updateBot }: BotEditorPagePro
             void handleSubmit();
           }}
         >
-          <label className="block">
-            <span className="mb-1.5 block text-xs font-medium text-slate-400">名称</span>
-            <input
-              value={name}
-              onChange={handleText(setName)}
-              placeholder="Bot 展示名"
-              aria-label="名称"
-              className="w-full rounded-lg border border-slate-700 bg-slate-950/60 px-3 py-2 text-sm text-slate-100 outline-none transition focus:border-indigo-400"
-            />
-          </label>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-medium text-slate-400">名称</span>
+              <input
+                value={name}
+                onChange={handleText(setName)}
+                placeholder="Bot 展示名"
+                aria-label="名称"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950/60 px-3 py-2 text-sm text-slate-100 outline-none transition focus:border-indigo-400"
+              />
+            </label>
 
-          <label className="block">
-            <span className="mb-1.5 block text-xs font-medium text-slate-400">头像 URL</span>
-            <input
-              value={avatarUrl}
-              onChange={handleText(setAvatarUrl)}
-              placeholder="https://…"
-              aria-label="头像 URL"
-              className="w-full rounded-lg border border-slate-700 bg-slate-950/60 px-3 py-2 text-sm text-slate-100 outline-none transition focus:border-indigo-400"
-            />
-          </label>
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-medium text-slate-400">头像 URL</span>
+              <input
+                value={avatarUrl}
+                onChange={handleText(setAvatarUrl)}
+                placeholder="https://…"
+                aria-label="头像 URL"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950/60 px-3 py-2 text-sm text-slate-100 outline-none transition focus:border-indigo-400"
+              />
+            </label>
+          </div>
 
           <div className="grid grid-cols-2 gap-3">
             <label className="block">
@@ -238,10 +311,22 @@ export function BotEditorPage({ getBot, createBot, updateBot }: BotEditorPagePro
               onChange={handleText(setParamsText)}
               placeholder='{"temperature": 0.7}'
               aria-label="采样参数"
-              rows={3}
+              rows={2}
               className="w-full resize-y rounded-lg border border-slate-700 bg-slate-950/60 px-3 py-2 font-mono text-xs text-slate-100 outline-none transition focus:border-indigo-400"
             />
           </label>
+
+          <BotExtensionsPanel
+            extensions={extensions}
+            onChangeExtensions={setExtensions}
+            selectedTools={tools}
+            onChangeTools={setTools}
+            catalog={catalog}
+            catalogLoading={catalogLoading}
+            catalogError={catalogError}
+            onReloadCatalog={() => loadCatalog(true)}
+            onProbeMcp={doProbeMcp}
+          />
 
           <label className="flex items-center gap-2">
             <input

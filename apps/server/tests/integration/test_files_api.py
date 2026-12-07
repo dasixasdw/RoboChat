@@ -118,6 +118,16 @@ async def test_duplicate_upload_hits_cache(client: AsyncClient, test_settings: S
     assert listing.json()["total_bytes"] == len(payload) * 2
     assert listing.json()["quota_bytes"] == test_settings.files_user_quota_bytes
 
+    # 同一用户重复上传同名同密文独立文件：直接复用同一条缓存记录，不重复建行也不多扣配额
+    same_again = await _upload(client, alice, payload, filename="report.pdf")
+    assert same_again.status_code == 201
+    assert same_again.json()["cached"] is True
+    assert same_again.json()["file"]["id"] == first.json()["file"]["id"]
+    assert len(_stored_objects(test_settings)) == 1
+    listing_after = await client.get(f"{API}/files", headers=alice["headers"])
+    assert len(listing_after.json()["items"]) == 2
+    assert listing_after.json()["total_bytes"] == len(payload) * 2
+
 
 @pytest.mark.integration
 async def test_share_token_grants_anonymous_download(client: AsyncClient) -> None:

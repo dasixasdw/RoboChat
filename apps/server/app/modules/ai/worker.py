@@ -51,6 +51,13 @@ from app.modules.ai.tools import (
     get_default_tool_registry,
 )
 from app.modules.conversations import ConversationService
+from app.modules.extensions import (
+    McpClientSession,
+    McpToolAdapter,
+    get_extension_catalog,
+    make_mcp_tool_name,
+    resolve_bot_extensions,
+)
 from app.modules.messages import MessageService
 from app.modules.todos import TodoService
 from app.modules.usage import UsageService
@@ -376,6 +383,15 @@ class AIRunWorker:
         raw_messages = stored.get("messages") or []
         if stored.get("context_source") == "bot_crypto":
             raw_messages = await self._load_bot_context(state, stored)
+
+        # 解析 Bot 本地扩展（Plugins / Skills / MCP）
+        resolved_ext = resolve_bot_extensions(
+            stored.get("extensions"),
+            get_extension_catalog(self._settings),
+        )
+        if resolved_ext.prompt_appendix:
+            raw_messages = _merge_system_prompt(raw_messages, resolved_ext.prompt_appendix)
+
         api_key = (
             self._secrets.decrypt_text(state.api_key_ciphertext)
             if state.api_key_ciphertext
@@ -388,8 +404,50 @@ class AIRunWorker:
             stream=True,
         )
         tool_names = [str(name) for name in stored.get("tools") or []]
+        if resolved_ext.extra_builtin_tools:
+            tool_names = [*tool_names, *resolved_ext.extra_builtin_tools]
         registry = self._registry_for_tools(tool_names)
-        if registry.all_tools():
+
+        if resolved_ext.mcp_servers:
+            owner_is_superuser = bool(stored.get("owner_is_superuser", False))
+            async with contextlib.AsyncExitStack() as stack:
+                used_names = {tool.name for tool in registry.all_tools()}
+                for server_spec, is_trusted in resolved_ext.mcp_servers:
+                    try:
+                        session = await stack.enter_async_context(
+                            McpClientSession(
+                                server_spec,
+                                self._settings,
+                                is_trusted_server_source=is_trusted,
+                                owner_is_superuser=owner_is_superuser,
+                            )
+                        )
+                        remote_tools = await session.list_tools()
+                    except Exception as exc:
+                        logger.warning(
+                            "bot_mcp_server_unavailable",
+                            run_id=str(state.id),
+                            server_id=server_spec.id,
+                            transport=server_spec.transport,
+                            error=str(exc),
+                        )
+                        continue
+                    for remote in remote_tools:
+                        if len(registry.all_tools()) >= 64:
+                            break
+                        reg_name = make_mcp_tool_name(server_spec.id, remote.name, used_names)
+                        registry.register(
+                            McpToolAdapter(
+                                registered_name=reg_name,
+                                remote_tool=remote,
+                                session=session,
+                            )
+                        )
+                if registry.all_tools():
+                    request.tools = registry.specs()
+                    request.stream = False
+                    return await self._tool_run(state, request, api_key, registry)
+        elif registry.all_tools():
             request.tools = registry.specs()
             request.stream = False
             return await self._tool_run(state, request, api_key, registry)
@@ -887,3 +945,17 @@ class AIRunWorker:
         await get_event_bus().publish(event)
         if self._event_relay is not None:
             await self._event_relay.publish(event)
+
+
+def _merge_system_prompt(raw_messages: list[Any], appendix: str) -> list[Any]:
+    """把已启用的 Skills / Plugins 指令拼入系统提示词（保持 32,000 字符安全上限）。"""
+    text = appendix.strip()
+    if not text:
+        return raw_messages
+    messages = list(raw_messages)
+    if messages and isinstance(messages[0], dict) and messages[0].get("role") == "system":
+        existing = str(messages[0].get("content") or "").strip()
+        combined = f"{existing}\n\n{text}" if existing else text
+        messages[0] = {**messages[0], "content": combined[:32_000]}
+        return messages
+    return [{"role": "system", "content": text[:32_000]}, *messages]

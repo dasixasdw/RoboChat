@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from typing import Any
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +38,12 @@ class BotSpec:
     api_key: str | None = None
     #: 本次运行允许模型调用的工具名列表（allowlist；Worker 解析为注册表）
     tools: list[str] | None = None
+    #: Bot 采样温度（来自 Bot.params['temperature']，可选）
+    temperature: float | None = None
+    #: Bot 扩展挂载配置（来自 Bot.params['extensions']：plugins / skills / mcp）
+    extensions: dict[str, Any] | None = None
+    #: Bot 所有者是否为管理员（用于判定自定义 stdio MCP 执行权限）
+    owner_is_superuser: bool = False
 
 
 __all__ = ["BotSpec"]

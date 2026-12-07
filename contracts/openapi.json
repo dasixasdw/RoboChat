@@ -1084,6 +1084,90 @@
         "title": "BotCreateRequest",
         "type": "object"
       },
+      "BotExtensionCatalogOut": {
+        "description": "服务端本地扩展目录快照 + 内置工具目录。",
+        "properties": {
+          "builtin_tools": {
+            "items": {
+              "$ref": "#/components/schemas/BuiltinToolOut"
+            },
+            "title": "Builtin Tools",
+            "type": "array"
+          },
+          "can_run_user_stdio": {
+            "description": "当前用户是否允许运行自定义 stdio MCP",
+            "title": "Can Run User Stdio",
+            "type": "boolean"
+          },
+          "directory_exists": {
+            "description": "目录是否存在",
+            "title": "Directory Exists",
+            "type": "boolean"
+          },
+          "extensions_dir": {
+            "description": "服务端本地扩展目录路径",
+            "title": "Extensions Dir",
+            "type": "string"
+          },
+          "loaded_at": {
+            "description": "最近一次扫描时间（UTC）",
+            "format": "date-time",
+            "title": "Loaded At",
+            "type": "string"
+          },
+          "mcp_servers": {
+            "items": {
+              "$ref": "#/components/schemas/BotMcpServerSpec"
+            },
+            "title": "Mcp Servers",
+            "type": "array"
+          },
+          "plugins": {
+            "items": {
+              "$ref": "#/components/schemas/BotPluginSpec"
+            },
+            "title": "Plugins",
+            "type": "array"
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/BotSkillSpec"
+            },
+            "title": "Skills",
+            "type": "array"
+          },
+          "stdio_allowlist": {
+            "description": "允许的 stdio 命令白名单",
+            "items": {
+              "type": "string"
+            },
+            "title": "Stdio Allowlist",
+            "type": "array"
+          },
+          "stdio_enabled": {
+            "description": "服务端是否允许 stdio MCP",
+            "title": "Stdio Enabled",
+            "type": "boolean"
+          },
+          "warnings": {
+            "description": "扫描或解析告警",
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "extensions_dir",
+          "directory_exists",
+          "loaded_at",
+          "stdio_enabled",
+          "can_run_user_stdio"
+        ],
+        "title": "BotExtensionCatalogOut",
+        "type": "object"
+      },
       "BotListOut": {
         "properties": {
           "items": {
@@ -1103,6 +1187,160 @@
           "total"
         ],
         "title": "BotListOut",
+        "type": "object"
+      },
+      "BotMcpServerSpec": {
+        "description": "单个 MCP Server 配置（支持 Streamable HTTP / SSE / 本地 stdio）。",
+        "properties": {
+          "allowed_tools": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "允许暴露给模型的 MCP 工具名白名单（为空表示全部暴露）",
+            "title": "Allowed Tools"
+          },
+          "args": {
+            "description": "stdio 命令行参数",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 32,
+            "title": "Args",
+            "type": "array"
+          },
+          "command": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "stdio 可执行命令名",
+            "title": "Command"
+          },
+          "cwd": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "stdio 工作目录（可选）",
+            "title": "Cwd"
+          },
+          "enabled": {
+            "default": true,
+            "description": "是否启用",
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "stdio 额外环境变量",
+            "title": "Env",
+            "type": "object"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "附加 HTTP 请求头",
+            "title": "Headers",
+            "type": "object"
+          },
+          "id": {
+            "description": "MCP Server 别名",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "展示名称",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "plugin_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "所属插件 ID（可选）",
+            "title": "Plugin Id"
+          },
+          "source": {
+            "default": "local",
+            "description": "来源：server/local/plugin",
+            "enum": [
+              "server",
+              "local",
+              "plugin"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "timeout_seconds": {
+            "default": 15.0,
+            "description": "单次调用超时（秒）",
+            "maximum": 60.0,
+            "minimum": 1.0,
+            "title": "Timeout Seconds",
+            "type": "number"
+          },
+          "transport": {
+            "default": "streamable_http",
+            "description": "传输协议：streamable_http / sse / stdio",
+            "enum": [
+              "streamable_http",
+              "sse",
+              "stdio"
+            ],
+            "title": "Transport",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "HTTP/SSE MCP 端点地址",
+            "title": "Url"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "BotMcpServerSpec",
         "type": "object"
       },
       "BotOut": {
@@ -1213,6 +1451,99 @@
           "updated_at"
         ],
         "title": "BotOut",
+        "type": "object"
+      },
+      "BotPluginSpec": {
+        "description": "插件包定义（由 plugin.json + 同目录 skills/mcp 组装）。",
+        "properties": {
+          "description": {
+            "default": "",
+            "description": "插件简介",
+            "maxLength": 512,
+            "title": "Description",
+            "type": "string"
+          },
+          "enabled": {
+            "default": true,
+            "description": "是否启用",
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "插件唯一标识",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "mcp_servers": {
+            "items": {
+              "$ref": "#/components/schemas/BotMcpServerSpec"
+            },
+            "maxItems": 16,
+            "title": "Mcp Servers",
+            "type": "array"
+          },
+          "name": {
+            "description": "插件名称",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "prompt_append": {
+            "anyOf": [
+              {
+                "maxLength": 8000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "附加到系统提示词的插件说明",
+            "title": "Prompt Append"
+          },
+          "recommended_tools": {
+            "description": "推荐同时开启的内置工具名",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 32,
+            "title": "Recommended Tools",
+            "type": "array"
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/BotSkillSpec"
+            },
+            "maxItems": 32,
+            "title": "Skills",
+            "type": "array"
+          },
+          "source": {
+            "default": "local",
+            "description": "来源：server/local",
+            "enum": [
+              "server",
+              "local"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "version": {
+            "default": "0.1.0",
+            "description": "版本号",
+            "maxLength": 32,
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "BotPluginSpec",
         "type": "object"
       },
       "BotPublicKeyOut": {
@@ -1379,6 +1710,84 @@
         "title": "BotRunCreateRequest",
         "type": "object"
       },
+      "BotSkillSpec": {
+        "description": "单个 Skill 定义（通常由 SKILL.md 解析而来）。",
+        "properties": {
+          "content": {
+            "default": "",
+            "description": "Skill 指令正文（Markdown）",
+            "maxLength": 16000,
+            "title": "Content",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "description": "简短用途说明",
+            "maxLength": 512,
+            "title": "Description",
+            "type": "string"
+          },
+          "enabled": {
+            "default": true,
+            "description": "是否启用",
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "Skill 唯一标识（slug）",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "展示名称",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "plugin_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "所属插件 ID（可选）",
+            "title": "Plugin Id"
+          },
+          "source": {
+            "default": "local",
+            "description": "来源：server/local/plugin",
+            "enum": [
+              "server",
+              "local",
+              "plugin"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "tags": {
+            "description": "标签或触发关键词",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 16,
+            "title": "Tags",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "BotSkillSpec",
+        "type": "object"
+      },
       "BotUpdateRequest": {
         "description": "更新 Bot 配置（全部可选；api_key/tools 单独处理，不落明文）。",
         "properties": {
@@ -1538,6 +1947,30 @@
           "tokens"
         ],
         "title": "BotUsageOut",
+        "type": "object"
+      },
+      "BuiltinToolOut": {
+        "description": "服务端内置工具元数据（供 Bot 编辑器勾选）。",
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "parameters": {
+            "additionalProperties": true,
+            "title": "Parameters",
+            "type": "object"
+          }
+        },
+        "required": [
+          "name",
+          "description"
+        ],
+        "title": "BuiltinToolOut",
         "type": "object"
       },
       "CipherEnvelope": {
@@ -2288,6 +2721,153 @@
         "title": "LoginRequest",
         "type": "object"
       },
+      "McpProbeOut": {
+        "description": "MCP 探测结果。",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "latency_ms": {
+            "default": 0,
+            "title": "Latency Ms",
+            "type": "integer"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "protocol_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Protocol Version"
+          },
+          "server_id": {
+            "title": "Server Id",
+            "type": "string"
+          },
+          "server_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server Name"
+          },
+          "server_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server Version"
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/McpToolSummaryOut"
+            },
+            "title": "Tools",
+            "type": "array"
+          },
+          "transport": {
+            "enum": [
+              "streamable_http",
+              "sse",
+              "stdio"
+            ],
+            "title": "Transport",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "server_id",
+          "transport"
+        ],
+        "title": "McpProbeOut",
+        "type": "object"
+      },
+      "McpProbeRequest": {
+        "description": "探测 MCP Server 连通性与工具列表（支持服务端目录 ID 或内联配置）。",
+        "properties": {
+          "server": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BotMcpServerSpec"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "内联 MCP Server 配置（客户端本地导入/编辑时探测）"
+          },
+          "server_id": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "服务端扩展目录中的 MCP Server ID",
+            "title": "Server Id"
+          }
+        },
+        "title": "McpProbeRequest",
+        "type": "object"
+      },
+      "McpToolSummaryOut": {
+        "description": "MCP Server 暴露的单个工具摘要。",
+        "properties": {
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "input_schema": {
+            "additionalProperties": true,
+            "title": "Input Schema",
+            "type": "object"
+          },
+          "name": {
+            "description": "MCP 原始工具名",
+            "title": "Name",
+            "type": "string"
+          },
+          "registered_name": {
+            "description": "注册到模型的命名空间工具名",
+            "title": "Registered Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "registered_name"
+        ],
+        "title": "McpToolSummaryOut",
+        "type": "object"
+      },
       "MemberOut": {
         "properties": {
           "joined_at": {
@@ -2640,7 +3220,7 @@
                 "type": "null"
               }
             ],
-            "description": "入站字节数（TCP 可统计，WS 为空）",
+            "description": "入站字节数",
             "title": "Bytes In"
           },
           "bytes_out": {
@@ -2652,7 +3232,7 @@
                 "type": "null"
               }
             ],
-            "description": "出站字节数（TCP 可统计，WS 为空）",
+            "description": "出站字节数",
             "title": "Bytes Out"
           },
           "connected_at": {
@@ -2680,10 +3260,43 @@
             "title": "Events In",
             "type": "integer"
           },
+          "events_in_per_sec": {
+            "default": 0.0,
+            "description": "近 10 秒平均入站事件速率",
+            "minimum": 0.0,
+            "title": "Events In Per Sec",
+            "type": "number"
+          },
           "events_out": {
             "minimum": 0.0,
             "title": "Events Out",
             "type": "integer"
+          },
+          "events_out_per_sec": {
+            "default": 0.0,
+            "description": "近 10 秒平均出站事件速率",
+            "minimum": 0.0,
+            "title": "Events Out Per Sec",
+            "type": "number"
+          },
+          "idle_seconds": {
+            "default": 0,
+            "description": "距上次活动的空闲秒数",
+            "minimum": 0.0,
+            "title": "Idle Seconds",
+            "type": "integer"
+          },
+          "ip_scope": {
+            "default": "unknown",
+            "description": "对端 IP 网络区域（本机/内网/公网）",
+            "enum": [
+              "loopback",
+              "private",
+              "public",
+              "unknown"
+            ],
+            "title": "Ip Scope",
+            "type": "string"
           },
           "last_seen_at": {
             "format": "date-time",
@@ -2711,6 +3324,13 @@
               }
             ],
             "title": "Peer Port"
+          },
+          "queue_depth": {
+            "default": 0,
+            "description": "发送锁等待队列深度",
+            "minimum": 0.0,
+            "title": "Queue Depth",
+            "type": "integer"
           },
           "transport": {
             "enum": [
@@ -2741,10 +3361,46 @@
       "NetworkHostOut": {
         "description": "按主机（客户端 IP）聚合的连接状况。",
         "properties": {
+          "bytes_in": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Bytes In",
+            "type": "integer"
+          },
+          "bytes_out": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Bytes Out",
+            "type": "integer"
+          },
           "connections": {
             "minimum": 1.0,
             "title": "Connections",
             "type": "integer"
+          },
+          "events_in_per_sec": {
+            "default": 0.0,
+            "minimum": 0.0,
+            "title": "Events In Per Sec",
+            "type": "number"
+          },
+          "events_out_per_sec": {
+            "default": 0.0,
+            "minimum": 0.0,
+            "title": "Events Out Per Sec",
+            "type": "number"
+          },
+          "ip_scope": {
+            "default": "unknown",
+            "description": "主机网络区域分类",
+            "enum": [
+              "loopback",
+              "private",
+              "public",
+              "unknown"
+            ],
+            "title": "Ip Scope",
+            "type": "string"
           },
           "last_seen_at": {
             "format": "date-time",
@@ -2788,12 +3444,31 @@
       "NetworkOverviewOut": {
         "description": "网络拓扑快照：服务器节点 + 主机聚合 + 连接明细。",
         "properties": {
+          "active_connections": {
+            "default": 0,
+            "description": "30 秒内有活动的连接数",
+            "minimum": 0.0,
+            "title": "Active Connections",
+            "type": "integer"
+          },
           "connections": {
             "items": {
               "$ref": "#/components/schemas/NetworkConnectionOut"
             },
             "title": "Connections",
             "type": "array"
+          },
+          "events_in_per_sec": {
+            "default": 0.0,
+            "minimum": 0.0,
+            "title": "Events In Per Sec",
+            "type": "number"
+          },
+          "events_out_per_sec": {
+            "default": 0.0,
+            "minimum": 0.0,
+            "title": "Events Out Per Sec",
+            "type": "number"
           },
           "generated_at": {
             "format": "date-time",
@@ -2807,12 +3482,31 @@
             "title": "Hosts",
             "type": "array"
           },
+          "idle_connections": {
+            "default": 0,
+            "description": "超过 30 秒未活动的空闲连接数",
+            "minimum": 0.0,
+            "title": "Idle Connections",
+            "type": "integer"
+          },
           "server": {
             "$ref": "#/components/schemas/NetworkServerOut"
           },
           "tcp_connections": {
             "minimum": 0.0,
             "title": "Tcp Connections",
+            "type": "integer"
+          },
+          "total_bytes_in": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Total Bytes In",
+            "type": "integer"
+          },
+          "total_bytes_out": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Total Bytes Out",
             "type": "integer"
           },
           "total_connections": {
@@ -2829,6 +3523,16 @@
             "minimum": 0.0,
             "title": "Total Users",
             "type": "integer"
+          },
+          "viewer_scope": {
+            "default": "global",
+            "description": "视角范围：global（管理员全站）/ self（普通用户隐私隔离）",
+            "enum": [
+              "global",
+              "self"
+            ],
+            "title": "Viewer Scope",
+            "type": "string"
           },
           "ws_connections": {
             "minimum": 0.0,
@@ -3997,7 +4701,7 @@
   "info": {
     "description": "RoboChat 服务端：IM 底座 + Bot/AI 扩展",
     "title": "RoboChat API",
-    "version": "1.1.4"
+    "version": "1.1.5"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -4931,6 +5635,104 @@
           }
         ],
         "summary": "创建 Bot（服务端生成并托管 ML-KEM 密钥）",
+        "tags": [
+          "bots"
+        ]
+      }
+    },
+    "/api/v1/bots/extensions/catalog": {
+      "get": {
+        "operationId": "get_extensions_catalog_api_v1_bots_extensions_catalog_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BotExtensionCatalogOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "查询服务端本地扩展目录（Plugins / Skills / MCP）与内置工具",
+        "tags": [
+          "bots"
+        ]
+      }
+    },
+    "/api/v1/bots/extensions/mcp/probe": {
+      "post": {
+        "operationId": "probe_mcp_api_v1_bots_extensions_mcp_probe_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpProbeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpProbeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "探测 MCP Server 连通性并发现可用工具",
+        "tags": [
+          "bots"
+        ]
+      }
+    },
+    "/api/v1/bots/extensions/reload": {
+      "post": {
+        "operationId": "reload_extensions_catalog_api_v1_bots_extensions_reload_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BotExtensionCatalogOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "热重载服务端本地扩展目录（重新扫描 skills/plugins/mcp.json）",
         "tags": [
           "bots"
         ]

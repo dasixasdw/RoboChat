@@ -312,6 +312,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/bots/extensions/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询服务端本地扩展目录（Plugins / Skills / MCP）与内置工具 */
+        get: operations["get_extensions_catalog_api_v1_bots_extensions_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bots/extensions/mcp/probe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 探测 MCP Server 连通性并发现可用工具 */
+        post: operations["probe_mcp_api_v1_bots_extensions_mcp_probe_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bots/extensions/reload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 热重载服务端本地扩展目录（重新扫描 skills/plugins/mcp.json） */
+        post: operations["reload_extensions_catalog_api_v1_bots_extensions_reload_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/bots/{bot_id}": {
         parameters: {
             query?: never;
@@ -1349,12 +1400,148 @@ export interface components {
             /** Tools */
             tools?: string[] | null;
         };
+        /**
+         * BotExtensionCatalogOut
+         * @description 服务端本地扩展目录快照 + 内置工具目录。
+         */
+        BotExtensionCatalogOut: {
+            /** Builtin Tools */
+            builtin_tools?: components["schemas"]["BuiltinToolOut"][];
+            /**
+             * Can Run User Stdio
+             * @description 当前用户是否允许运行自定义 stdio MCP
+             */
+            can_run_user_stdio: boolean;
+            /**
+             * Directory Exists
+             * @description 目录是否存在
+             */
+            directory_exists: boolean;
+            /**
+             * Extensions Dir
+             * @description 服务端本地扩展目录路径
+             */
+            extensions_dir: string;
+            /**
+             * Loaded At
+             * Format: date-time
+             * @description 最近一次扫描时间（UTC）
+             */
+            loaded_at: string;
+            /** Mcp Servers */
+            mcp_servers?: components["schemas"]["BotMcpServerSpec"][];
+            /** Plugins */
+            plugins?: components["schemas"]["BotPluginSpec"][];
+            /** Skills */
+            skills?: components["schemas"]["BotSkillSpec"][];
+            /**
+             * Stdio Allowlist
+             * @description 允许的 stdio 命令白名单
+             */
+            stdio_allowlist?: string[];
+            /**
+             * Stdio Enabled
+             * @description 服务端是否允许 stdio MCP
+             */
+            stdio_enabled: boolean;
+            /**
+             * Warnings
+             * @description 扫描或解析告警
+             */
+            warnings?: string[];
+        };
         /** BotListOut */
         BotListOut: {
             /** Items */
             items: components["schemas"]["BotOut"][];
             /** Total */
             total: number;
+        };
+        /**
+         * BotMcpServerSpec
+         * @description 单个 MCP Server 配置（支持 Streamable HTTP / SSE / 本地 stdio）。
+         */
+        BotMcpServerSpec: {
+            /**
+             * Allowed Tools
+             * @description 允许暴露给模型的 MCP 工具名白名单（为空表示全部暴露）
+             */
+            allowed_tools?: string[] | null;
+            /**
+             * Args
+             * @description stdio 命令行参数
+             */
+            args?: string[];
+            /**
+             * Command
+             * @description stdio 可执行命令名
+             */
+            command?: string | null;
+            /**
+             * Cwd
+             * @description stdio 工作目录（可选）
+             */
+            cwd?: string | null;
+            /**
+             * Enabled
+             * @description 是否启用
+             * @default true
+             */
+            enabled: boolean;
+            /**
+             * Env
+             * @description stdio 额外环境变量
+             */
+            env?: {
+                [key: string]: string;
+            };
+            /**
+             * Headers
+             * @description 附加 HTTP 请求头
+             */
+            headers?: {
+                [key: string]: string;
+            };
+            /**
+             * Id
+             * @description MCP Server 别名
+             */
+            id: string;
+            /**
+             * Name
+             * @description 展示名称
+             */
+            name: string;
+            /**
+             * Plugin Id
+             * @description 所属插件 ID（可选）
+             */
+            plugin_id?: string | null;
+            /**
+             * Source
+             * @description 来源：server/local/plugin
+             * @default local
+             * @enum {string}
+             */
+            source: "server" | "local" | "plugin";
+            /**
+             * Timeout Seconds
+             * @description 单次调用超时（秒）
+             * @default 15
+             */
+            timeout_seconds: number;
+            /**
+             * Transport
+             * @description 传输协议：streamable_http / sse / stdio
+             * @default streamable_http
+             * @enum {string}
+             */
+            transport: "streamable_http" | "sse" | "stdio";
+            /**
+             * Url
+             * @description HTTP/SSE MCP 端点地址
+             */
+            url?: string | null;
         };
         /**
          * BotOut
@@ -1401,6 +1588,61 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /**
+         * BotPluginSpec
+         * @description 插件包定义（由 plugin.json + 同目录 skills/mcp 组装）。
+         */
+        BotPluginSpec: {
+            /**
+             * Description
+             * @description 插件简介
+             * @default
+             */
+            description: string;
+            /**
+             * Enabled
+             * @description 是否启用
+             * @default true
+             */
+            enabled: boolean;
+            /**
+             * Id
+             * @description 插件唯一标识
+             */
+            id: string;
+            /** Mcp Servers */
+            mcp_servers?: components["schemas"]["BotMcpServerSpec"][];
+            /**
+             * Name
+             * @description 插件名称
+             */
+            name: string;
+            /**
+             * Prompt Append
+             * @description 附加到系统提示词的插件说明
+             */
+            prompt_append?: string | null;
+            /**
+             * Recommended Tools
+             * @description 推荐同时开启的内置工具名
+             */
+            recommended_tools?: string[];
+            /** Skills */
+            skills?: components["schemas"]["BotSkillSpec"][];
+            /**
+             * Source
+             * @description 来源：server/local
+             * @default local
+             * @enum {string}
+             */
+            source: "server" | "local";
+            /**
+             * Version
+             * @description 版本号
+             * @default 0.1.0
+             */
+            version: string;
         };
         /**
          * BotPublicKeyOut
@@ -1475,6 +1717,57 @@ export interface components {
             trigger_message_id?: string | null;
         };
         /**
+         * BotSkillSpec
+         * @description 单个 Skill 定义（通常由 SKILL.md 解析而来）。
+         */
+        BotSkillSpec: {
+            /**
+             * Content
+             * @description Skill 指令正文（Markdown）
+             * @default
+             */
+            content: string;
+            /**
+             * Description
+             * @description 简短用途说明
+             * @default
+             */
+            description: string;
+            /**
+             * Enabled
+             * @description 是否启用
+             * @default true
+             */
+            enabled: boolean;
+            /**
+             * Id
+             * @description Skill 唯一标识（slug）
+             */
+            id: string;
+            /**
+             * Name
+             * @description 展示名称
+             */
+            name: string;
+            /**
+             * Plugin Id
+             * @description 所属插件 ID（可选）
+             */
+            plugin_id?: string | null;
+            /**
+             * Source
+             * @description 来源：server/local/plugin
+             * @default local
+             * @enum {string}
+             */
+            source: "server" | "local" | "plugin";
+            /**
+             * Tags
+             * @description 标签或触发关键词
+             */
+            tags?: string[];
+        };
+        /**
          * BotUpdateRequest
          * @description 更新 Bot 配置（全部可选；api_key/tools 单独处理，不落明文）。
          */
@@ -1511,6 +1804,20 @@ export interface components {
             bot_id?: string | null;
             /** Tokens */
             tokens: number;
+        };
+        /**
+         * BuiltinToolOut
+         * @description 服务端内置工具元数据（供 Bot 编辑器勾选）。
+         */
+        BuiltinToolOut: {
+            /** Description */
+            description: string;
+            /** Name */
+            name: string;
+            /** Parameters */
+            parameters?: {
+                [key: string]: unknown;
+            };
         };
         /**
          * CipherEnvelope
@@ -1917,6 +2224,74 @@ export interface components {
             /** Username */
             username: string;
         };
+        /**
+         * McpProbeOut
+         * @description MCP 探测结果。
+         */
+        McpProbeOut: {
+            /** Error */
+            error?: string | null;
+            /**
+             * Latency Ms
+             * @default 0
+             */
+            latency_ms: number;
+            /** Ok */
+            ok: boolean;
+            /** Protocol Version */
+            protocol_version?: string | null;
+            /** Server Id */
+            server_id: string;
+            /** Server Name */
+            server_name?: string | null;
+            /** Server Version */
+            server_version?: string | null;
+            /** Tools */
+            tools?: components["schemas"]["McpToolSummaryOut"][];
+            /**
+             * Transport
+             * @enum {string}
+             */
+            transport: "streamable_http" | "sse" | "stdio";
+        };
+        /**
+         * McpProbeRequest
+         * @description 探测 MCP Server 连通性与工具列表（支持服务端目录 ID 或内联配置）。
+         */
+        McpProbeRequest: {
+            /** @description 内联 MCP Server 配置（客户端本地导入/编辑时探测） */
+            server?: components["schemas"]["BotMcpServerSpec"] | null;
+            /**
+             * Server Id
+             * @description 服务端扩展目录中的 MCP Server ID
+             */
+            server_id?: string | null;
+        };
+        /**
+         * McpToolSummaryOut
+         * @description MCP Server 暴露的单个工具摘要。
+         */
+        McpToolSummaryOut: {
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Input Schema */
+            input_schema?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Name
+             * @description MCP 原始工具名
+             */
+            name: string;
+            /**
+             * Registered Name
+             * @description 注册到模型的命名空间工具名
+             */
+            registered_name: string;
+        };
         /** MemberOut */
         MemberOut: {
             /**
@@ -2090,12 +2465,12 @@ export interface components {
         NetworkConnectionOut: {
             /**
              * Bytes In
-             * @description 入站字节数（TCP 可统计，WS 为空）
+             * @description 入站字节数
              */
             bytes_in?: number | null;
             /**
              * Bytes Out
-             * @description 出站字节数（TCP 可统计，WS 为空）
+             * @description 出站字节数
              */
             bytes_out?: number | null;
             /**
@@ -2109,8 +2484,33 @@ export interface components {
             display_name?: string | null;
             /** Events In */
             events_in: number;
+            /**
+             * Events In Per Sec
+             * @description 近 10 秒平均入站事件速率
+             * @default 0
+             */
+            events_in_per_sec: number;
             /** Events Out */
             events_out: number;
+            /**
+             * Events Out Per Sec
+             * @description 近 10 秒平均出站事件速率
+             * @default 0
+             */
+            events_out_per_sec: number;
+            /**
+             * Idle Seconds
+             * @description 距上次活动的空闲秒数
+             * @default 0
+             */
+            idle_seconds: number;
+            /**
+             * Ip Scope
+             * @description 对端 IP 网络区域（本机/内网/公网）
+             * @default unknown
+             * @enum {string}
+             */
+            ip_scope: "loopback" | "private" | "public" | "unknown";
             /**
              * Last Seen At
              * Format: date-time
@@ -2120,6 +2520,12 @@ export interface components {
             peer_ip?: string | null;
             /** Peer Port */
             peer_port?: number | null;
+            /**
+             * Queue Depth
+             * @description 发送锁等待队列深度
+             * @default 0
+             */
+            queue_depth: number;
             /**
              * Transport
              * @enum {string}
@@ -2136,8 +2542,35 @@ export interface components {
          * @description 按主机（客户端 IP）聚合的连接状况。
          */
         NetworkHostOut: {
+            /**
+             * Bytes In
+             * @default 0
+             */
+            bytes_in: number;
+            /**
+             * Bytes Out
+             * @default 0
+             */
+            bytes_out: number;
             /** Connections */
             connections: number;
+            /**
+             * Events In Per Sec
+             * @default 0
+             */
+            events_in_per_sec: number;
+            /**
+             * Events Out Per Sec
+             * @default 0
+             */
+            events_out_per_sec: number;
+            /**
+             * Ip Scope
+             * @description 主机网络区域分类
+             * @default unknown
+             * @enum {string}
+             */
+            ip_scope: "loopback" | "private" | "public" | "unknown";
             /**
              * Last Seen At
              * Format: date-time
@@ -2155,8 +2588,24 @@ export interface components {
          * @description 网络拓扑快照：服务器节点 + 主机聚合 + 连接明细。
          */
         NetworkOverviewOut: {
+            /**
+             * Active Connections
+             * @description 30 秒内有活动的连接数
+             * @default 0
+             */
+            active_connections: number;
             /** Connections */
             connections: components["schemas"]["NetworkConnectionOut"][];
+            /**
+             * Events In Per Sec
+             * @default 0
+             */
+            events_in_per_sec: number;
+            /**
+             * Events Out Per Sec
+             * @default 0
+             */
+            events_out_per_sec: number;
             /**
              * Generated At
              * Format: date-time
@@ -2164,15 +2613,38 @@ export interface components {
             generated_at: string;
             /** Hosts */
             hosts: components["schemas"]["NetworkHostOut"][];
+            /**
+             * Idle Connections
+             * @description 超过 30 秒未活动的空闲连接数
+             * @default 0
+             */
+            idle_connections: number;
             server: components["schemas"]["NetworkServerOut"];
             /** Tcp Connections */
             tcp_connections: number;
+            /**
+             * Total Bytes In
+             * @default 0
+             */
+            total_bytes_in: number;
+            /**
+             * Total Bytes Out
+             * @default 0
+             */
+            total_bytes_out: number;
             /** Total Connections */
             total_connections: number;
             /** Total Hosts */
             total_hosts: number;
             /** Total Users */
             total_users: number;
+            /**
+             * Viewer Scope
+             * @description 视角范围：global（管理员全站）/ self（普通用户隐私隔离）
+             * @default global
+             * @enum {string}
+             */
+            viewer_scope: "global" | "self";
             /** Ws Connections */
             ws_connections: number;
         };
@@ -3305,6 +3777,79 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_extensions_catalog_api_v1_bots_extensions_catalog_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BotExtensionCatalogOut"];
+                };
+            };
+        };
+    };
+    probe_mcp_api_v1_bots_extensions_mcp_probe_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["McpProbeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpProbeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reload_extensions_catalog_api_v1_bots_extensions_reload_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BotExtensionCatalogOut"];
                 };
             };
         };

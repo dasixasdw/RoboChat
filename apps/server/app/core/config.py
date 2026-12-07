@@ -32,7 +32,7 @@ class Settings(BaseSettings):
 
     # --- 应用 ---
     app_name: str = "RoboChat"
-    app_version: str = "1.1.4"
+    app_version: str = "1.1.5"
     environment: Literal["dev", "test", "staging", "prod"] = "dev"
     debug: bool = False
     api_prefix: str = "/api/v1"
@@ -163,6 +163,30 @@ class Settings(BaseSettings):
     #: 未配置时 Bot 密钥托管/解密会安全失败（不崩溃、不降级为明文）。
     bot_master_key: str | None = None
 
+    # --- Bot 扩展装载（Plugins / Skills / MCP） ---
+    #: 服务端本地扩展根目录（包含 skills/、plugins/、mcp.json、mcp/）
+    bot_extensions_dir: str = "extensions"
+    #: 是否允许执行本地 stdio MCP 子进程
+    bot_mcp_stdio_enabled: bool = True
+    #: 是否允许普通用户在 Bot 配置中提交自定义 stdio MCP 命令（管理员与服务端目录默认允许）
+    bot_mcp_allow_user_stdio: bool = False
+    #: 允许通过 stdio 启动的可执行程序白名单（仅校验可执行文件 basename，禁止 shell 解释）
+    bot_mcp_stdio_allowlist: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: [
+            "npx",
+            "uvx",
+            "uv",
+            "node",
+            "python",
+            "python3",
+            "mcp-server",
+        ]
+    )
+    #: 单次 MCP 握手 / 列表 / 调用的最大超时（秒）
+    bot_mcp_max_timeout_seconds: float = Field(default=30.0, gt=0, le=120)
+    #: 是否允许 HTTP/SSE MCP 访问本机 / 内网地址（自托管默认允许）
+    bot_mcp_allow_private_urls: bool = True
+
     # --- 实时通信 ---
     ws_handshake_timeout_seconds: float = 5.0
     ws_max_message_bytes: int = 16 * 1024
@@ -213,10 +237,10 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     log_json: bool = True
 
-    @field_validator("cors_origins", mode="before")
+    @field_validator("cors_origins", "bot_mcp_stdio_allowlist", mode="before")
     @classmethod
     def _split_cors_origins(cls, value: Any) -> Any:
-        """支持 `CORS_ORIGINS=a,b` 与 JSON 数组两种写法。"""
+        """支持 `ENV=a,b` 与 JSON 数组两种写法。"""
         if isinstance(value, str):
             stripped = value.strip()
             if stripped.startswith("["):

@@ -58,6 +58,28 @@ class FileRepository:
         )
         return (await self._session.execute(statement)).scalar_one_or_none()
 
+    async def find_active_standalone(
+        self,
+        *,
+        owner_id: uuid.UUID,
+        filename: str,
+        ciphertext_sha256: str,
+    ) -> FileObject | None:
+        """查找同一用户已上传的同名同密文独立文件（去重复用，不重复占配额与列表）。"""
+        statement = (
+            select(FileObject)
+            .where(
+                FileObject.owner_id == owner_id,
+                FileObject.conversation_id.is_(None),
+                FileObject.filename == filename,
+                FileObject.ciphertext_sha256 == ciphertext_sha256,
+                FileObject.deleted_at.is_(None),
+            )
+            .order_by(FileObject.created_at.desc())
+            .limit(1)
+        )
+        return (await self._session.execute(statement)).scalar_one_or_none()
+
     async def list_by_owner(self, owner_id: uuid.UUID, *, limit: int = 200) -> list[FileObject]:
         statement = (
             select(FileObject)

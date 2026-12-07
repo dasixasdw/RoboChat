@@ -389,13 +389,14 @@ class AIRunService:
             )
         tools = payload.tools or bot.tools
         serialized_tools = list(tools) if tools is not None else []
+        effective_temp = payload.temperature if payload.temperature is not None else bot.temperature
 
         if payload.messages is not None:
             request_payload = AIRunCreateRequest(
                 messages=payload.messages,
                 system_prompt=payload.system_prompt or bot.system_prompt,
                 model=model,
-                temperature=payload.temperature,
+                temperature=effective_temp,
                 trigger_message_id=payload.trigger_message_id,
             )
             request, context_messages, context_chars = self._context.build(request_payload)
@@ -405,6 +406,8 @@ class AIRunService:
                 "temperature": request.temperature,
                 "context_source": "request",
                 "tools": serialized_tools,
+                "extensions": bot.extensions,
+                "owner_is_superuser": bot.owner_is_superuser,
             }
         else:
             context_messages = 0
@@ -412,11 +415,13 @@ class AIRunService:
             stored = {
                 "messages": [],
                 "model": model,
-                "temperature": payload.temperature,
+                "temperature": effective_temp,
                 "context_source": "bot_crypto",
                 "system_prompt": payload.system_prompt or bot.system_prompt,
                 "context_limit": payload.context_limit,
                 "tools": serialized_tools,
+                "extensions": bot.extensions,
+                "owner_is_superuser": bot.owner_is_superuser,
             }
 
         encrypted_input = self._secrets.encrypt_json(stored)

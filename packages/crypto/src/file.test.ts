@@ -54,6 +54,31 @@ describe('文件加密（AES-256-GCM）', () => {
     expect(first.sha256).not.toBe(second.sha256);
   });
 
+  it('启用 deterministic 时相同文件与文件名产生一致密文与 sha256，内容变更则密钥与密文完全不同', async () => {
+    const first = await encryptFile(utf8('same-content'), {
+      name: 'doc.pdf',
+      deterministic: true,
+    });
+    const second = await encryptFile(utf8('same-content'), {
+      name: 'doc.pdf',
+      deterministic: true,
+    });
+    const modified = await encryptFile(utf8('same-content!'), {
+      name: 'doc.pdf',
+      deterministic: true,
+    });
+
+    expect(first.sha256).toBe(second.sha256);
+    expect(Array.from(first.ciphertext)).toEqual(Array.from(second.ciphertext));
+    expect(first.sha256).not.toBe(modified.sha256);
+    expect(Array.from(first.key)).not.toEqual(Array.from(modified.key));
+
+    const decrypted = await decryptFile(first.ciphertext, first.key, first.iv, {
+      name: 'doc.pdf',
+    });
+    expect(new TextDecoder().decode(decrypted)).toBe('same-content');
+  });
+
   it('AAD 前缀固定且包含文件名', () => {
     expect(new TextDecoder().decode(fileAad('a.txt'))).toBe('botchat.file.v1:a.txt');
   });

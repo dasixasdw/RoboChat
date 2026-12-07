@@ -146,8 +146,45 @@ class FileService:
         if not hmac.compare_digest(actual_sha256, declared_sha256.lower()):
             raise ValidationError("密文 sha256 与声明的值不一致")
 
-        # 先锁上传者行再求和，避免并发上传同时通过配额检查（M3-FILES-5）
+        # 先锁上传者行再查重与算配额，避免并发上传同时通过配额检查（M3-FILES-5）
         await self._repo.lock_owner(user.id)
+
+        name = _normalize_filename(filename)
+        resolved_content_type = _normalize_content_type(content_type)
+        image_meta = self._normalize_image_meta(
+            filename=name,
+            content_type=resolved_content_type,
+            size=size,
+            image_width=image_width,
+            image_height=image_height,
+            image_format=image_format,
+        )
+
+        # 独立文件去重：同一用户重复上传同名同密文时直接复用原缓存（不重复落盘与占配额）
+        if conversation_id is None:
+            existing = await self._repo.find_active_standalone(
+                owner_id=user.id,
+                filename=name,
+                ciphertext_sha256=actual_sha256,
+            )
+            if existing is not None and await self._storage.exists(existing.storage_key):
+                if self._settings.files_retention_days > 0:
+                    existing.expires_at = datetime.now(UTC) + timedelta(
+                        days=self._settings.files_retention_days
+                    )
+                    await self._repo.commit()
+                logger.info(
+                    "file_upload_reused",
+                    file_id=str(existing.id),
+                    owner_id=str(user.id),
+                    size=size,
+                )
+                return UploadOutcome(
+                    file=FileOut.model_validate(existing),
+                    share_token="",
+                    cached=True,
+                )
+
         used = await self._repo.sum_active_bytes(user.id)
         quota = self._settings.files_user_quota_bytes
         if used + size > quota:
@@ -180,17 +217,6 @@ class FileService:
             await self._conversations.require_member(
                 user=user, conversation_id=conversation_id, action="conversation.read"
             )
-
-        name = _normalize_filename(filename)
-        resolved_content_type = _normalize_content_type(content_type)
-        image_meta = self._normalize_image_meta(
-            filename=name,
-            content_type=resolved_content_type,
-            size=size,
-            image_width=image_width,
-            image_height=image_height,
-            image_format=image_format,
-        )
 
         storage_key = storage_key_for(actual_sha256)
         cached = await self._storage.exists(storage_key)

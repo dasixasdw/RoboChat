@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { BotOut } from '@robochat/api-client';
+import type { BotExtensionCatalogOut, BotOut, McpProbeOut } from '@robochat/api-client';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -20,6 +20,58 @@ afterEach(() => {
   hoisted.params = {};
 });
 
+function catalog(partial: Partial<BotExtensionCatalogOut> = {}): BotExtensionCatalogOut {
+  return {
+    extensions_dir: '/data/extensions',
+    directory_exists: true,
+    loaded_at: '2026-12-07T00:00:00Z',
+    stdio_enabled: true,
+    can_run_user_stdio: true,
+    stdio_allowlist: ['npx', 'python'],
+    builtin_tools: [
+      { name: 'calculator', description: '安全四则运算', parameters: {} },
+      { name: 'get_current_time', description: '获取当前时间', parameters: {} },
+    ],
+    plugins: [
+      {
+        id: 'ops-kit',
+        name: 'Ops Kit',
+        version: '1.0.0',
+        description: '运维助手插件',
+        enabled: true,
+        skills: [],
+        mcp_servers: [],
+        recommended_tools: [],
+        source: 'server',
+      },
+    ],
+    skills: [
+      {
+        id: 'code-review',
+        name: '代码审查',
+        description: '审查代码质量',
+        content: '检查边界条件',
+        tags: ['review'],
+        enabled: true,
+        source: 'server',
+      },
+    ],
+    mcp_servers: [
+      {
+        id: 'docs',
+        name: 'Docs MCP',
+        transport: 'streamable_http',
+        enabled: true,
+        url: 'http://127.0.0.1:9000/mcp',
+        timeout_seconds: 15,
+        source: 'server',
+      },
+    ],
+    warnings: [],
+    ...partial,
+  };
+}
+
 function bot(partial: Record<string, unknown> = {}): BotOut {
   return {
     id: 'b1',
@@ -30,6 +82,7 @@ function bot(partial: Record<string, unknown> = {}): BotOut {
     model: 'deepseek-chat',
     system_prompt: '你是一个助手',
     params: { temperature: 0.7 },
+    tools: [],
     enabled: true,
     description: null,
     created_at: '2026-12-01T00:00:00Z',
@@ -42,13 +95,31 @@ function setup(overrides: Record<string, unknown> = {}) {
   const getBot = vi.fn().mockResolvedValue(bot());
   const createBot = vi.fn().mockResolvedValue(bot());
   const updateBot = vi.fn().mockResolvedValue(bot());
+  const getExtensionCatalog = vi.fn().mockResolvedValue(catalog());
+  const reloadExtensionCatalog = vi.fn().mockResolvedValue(catalog());
+  const probeMcp = vi.fn().mockResolvedValue({
+    ok: true,
+    server_id: 'docs',
+    transport: 'streamable_http',
+    server_name: 'docs-mcp',
+    latency_ms: 12,
+    tools: [{ name: 'search_docs', registered_name: 'mcp__docs__search_docs', description: '搜索文档', input_schema: {} }],
+  } as McpProbeOut);
   render(
-    <BotEditorPage getBot={getBot} createBot={createBot} updateBot={updateBot} {...overrides} />,
+    <BotEditorPage
+      getBot={getBot}
+      createBot={createBot}
+      updateBot={updateBot}
+      getExtensionCatalog={getExtensionCatalog}
+      reloadExtensionCatalog={reloadExtensionCatalog}
+      probeMcp={probeMcp}
+      {...overrides}
+    />,
   );
-  return { getBot, createBot, updateBot };
+  return { getBot, createBot, updateBot, getExtensionCatalog, reloadExtensionCatalog, probeMcp };
 }
 
-describe('BotEditorPage：创建 / 编辑', () => {
+describe('BotEditorPage：创建 / 编辑与本地扩展装载', () => {
   it('创建时显式传入 enabled 并保存', async () => {
     const { createBot } = setup();
     fireEvent.change(screen.getByLabelText('名称'), { target: { value: '我的Bot' } });
@@ -96,5 +167,44 @@ describe('BotEditorPage：创建 / 编辑', () => {
     setup({ getBot: vi.fn().mockRejectedValue(new Error('加载失败')) });
     await waitFor(() => expect(screen.getByText('加载失败')).toBeTruthy());
     expect(screen.getByText('返回 Bot 管理')).toBeTruthy();
+  });
+
+  it('挂载服务端 Plugin / MCP 并探测工具，同时支持导入本机 SKILL.md 后保存', async () => {
+    const { createBot, probeMcp } = setup();
+    await waitFor(() => expect(screen.getByText('Ops Kit')).toBeTruthy());
+
+    // 勾选服务端插件
+    fireEvent.click(screen.getByText('Ops Kit'));
+
+    // 切到 MCP Tab，勾选并探测
+    fireEvent.click(screen.getByRole('button', { name: /MCP/ }));
+    await waitFor(() => expect(screen.getByText('Docs MCP')).toBeTruthy());
+    fireEvent.click(screen.getByText('Docs MCP'));
+    fireEvent.click(screen.getByText('探测工具'));
+    await waitFor(() => expect(probeMcp).toHaveBeenCalledWith({ server_id: 'docs' }));
+    await waitFor(() => expect(screen.getByText('search_docs')).toBeTruthy());
+
+    // 切到内置工具 Tab 并勾选 calculator
+    fireEvent.click(screen.getByRole('button', { name: /内置工具/ }));
+    fireEvent.click(screen.getByText('calculator'));
+
+    // 导入本机 SKILL.md 文件
+    const skillFile = new File(['---\nname: Local Skill\n---\n总是给出结论。'], 'SKILL.md', {
+      type: 'text/markdown',
+    });
+    const fileInput = screen.getByTestId('bot-ext-file-input');
+    fireEvent.change(fileInput, { target: { files: [skillFile] } });
+    await waitFor(() => expect(screen.getByTestId('bot-ext-import-feedback')).toBeTruthy());
+
+    // 保存
+    fireEvent.change(screen.getByLabelText('名称'), { target: { value: '全能 Bot' } });
+    fireEvent.click(screen.getByText('保存'));
+
+    await waitFor(() => expect(createBot).toHaveBeenCalled());
+    const submitted = createBot.mock.calls[0]?.[0];
+    expect(submitted.tools).toEqual(['calculator']);
+    expect(submitted.params.extensions.server_plugins).toEqual(['ops-kit']);
+    expect(submitted.params.extensions.server_mcp_servers).toEqual(['docs']);
+    expect(submitted.params.extensions.local_skills[0].name).toBe('Local Skill');
   });
 });

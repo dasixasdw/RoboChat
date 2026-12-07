@@ -34,6 +34,11 @@ class Connection:
     typing_marks: dict[uuid.UUID, float] = field(default_factory=dict, repr=False)
     #: 入站事件时间戳（monotonic），用于 WS 频率限流（M3-OPS-5）
     event_marks: deque[float] = field(default_factory=deque, repr=False)
+    #: 滑动窗口（10 秒）入/出站事件时间戳，用于实时吞吐速率遥测
+    _in_rate_marks: deque[float] = field(default_factory=deque, repr=False)
+    _out_rate_marks: deque[float] = field(default_factory=deque, repr=False)
+    #: 当前正在等待发送锁的协程数量（实时发送队列深度）
+    pending_sends: int = 0
     #: 单条发送超时；超时的慢消费者会被断开，避免阻塞广播
     send_timeout_seconds: float = 5.0
     # ---------------- 网络可视化元数据（M4-VIZ） ----------------
@@ -53,11 +58,16 @@ class Connection:
 
     async def send_json(self, payload: dict[str, Any]) -> None:
         """串行化同一连接的写操作（WebSocket 不支持并发写）。"""
-        async with self._send_lock:
-            await asyncio.wait_for(
-                self.transport.send_json(payload), timeout=self.send_timeout_seconds
-            )
+        self.pending_sends += 1
+        try:
+            async with self._send_lock:
+                await asyncio.wait_for(
+                    self.transport.send_json(payload), timeout=self.send_timeout_seconds
+                )
+        finally:
+            self.pending_sends = max(0, self.pending_sends - 1)
         self.events_out += 1
+        self._record_rate_mark(self._out_rate_marks)
         self.last_seen_at = time.time()
         self._sync_transport_bytes()
 
@@ -72,8 +82,34 @@ class Connection:
     def record_inbound(self) -> None:
         """会话循环收到一帧：更新活动时间与计数（供网络可视化）。"""
         self.events_in += 1
+        self._record_rate_mark(self._in_rate_marks)
         self.last_seen_at = time.time()
         self._sync_transport_bytes()
+
+    def _record_rate_mark(
+        self, marks: deque[float], *, window_seconds: float = 10.0, now: float | None = None
+    ) -> None:
+        current = time.monotonic() if now is None else now
+        marks.append(current)
+        cutoff = current - window_seconds
+        while marks and marks[0] < cutoff:
+            marks.popleft()
+
+    def events_in_rate(self, *, window_seconds: float = 10.0, now: float | None = None) -> float:
+        """近 window_seconds 秒内的入站事件速率（events/s）。"""
+        current = time.monotonic() if now is None else now
+        cutoff = current - window_seconds
+        while self._in_rate_marks and self._in_rate_marks[0] < cutoff:
+            self._in_rate_marks.popleft()
+        return round(len(self._in_rate_marks) / window_seconds, 2)
+
+    def events_out_rate(self, *, window_seconds: float = 10.0, now: float | None = None) -> float:
+        """近 window_seconds 秒内的出站事件速率（events/s）。"""
+        current = time.monotonic() if now is None else now
+        cutoff = current - window_seconds
+        while self._out_rate_marks and self._out_rate_marks[0] < cutoff:
+            self._out_rate_marks.popleft()
+        return round(len(self._out_rate_marks) / window_seconds, 2)
 
     def refresh_metrics(self) -> None:
         """只读刷新：把传输层字节计数同步到连接元数据（可视化快照用）。"""

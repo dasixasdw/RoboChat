@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import authz
 from app.core.config import Settings
 from app.core.e2ee import E2eeError, create_identity, decrypt_message
-from app.core.errors import ForbiddenError, NotFoundError
+from app.core.errors import AppError, ErrorCode, ForbiddenError, NotFoundError
 from app.modules.ai import AISecretBox
 from app.modules.bots.key_service import BotKeyService
 from app.modules.bots.models import Bot
@@ -36,6 +36,7 @@ from app.modules.conversations import (
     ConversationRepository,
     ConversationService,
 )
+from app.modules.extensions import BotExtensionsConfig
 from app.modules.messages import MessageRepository
 from app.modules.users import User
 
@@ -59,7 +60,7 @@ class BotService:
         bot.provider = payload.provider
         bot.model = payload.model
         bot.system_prompt = payload.system_prompt
-        bot.params = payload.params
+        bot.params = self._normalize_params(payload.params)
         bot.tools = payload.tools or []
         bot.api_key_ciphertext = self._encrypt_api_key(payload.api_key)
         bot.enabled = payload.enabled
@@ -106,6 +107,8 @@ class BotService:
             data.pop("api_key")
         if "tools" in data:
             bot.tools = data.pop("tools") or []
+        if "params" in data:
+            bot.params = self._normalize_params(data.pop("params") or {})
         for field, value in data.items():
             setattr(bot, field, value)
         await self._session.commit()
@@ -291,6 +294,21 @@ class BotService:
         raise E2eeError("Bot 无法解密该消息（密钥不匹配或已轮换）") from last_error
 
     # ------------------------------------------------------------ 内部
+    @staticmethod
+    def _normalize_params(params: dict[str, object]) -> dict[str, object]:
+        normalized = dict(params)
+        if "extensions" in normalized and normalized["extensions"] is not None:
+            try:
+                validated = BotExtensionsConfig.model_validate(normalized["extensions"])
+            except Exception as exc:
+                raise AppError(
+                    ErrorCode.VALIDATION_ERROR,
+                    f"Bot 扩展配置格式不合法: {exc}",
+                    status_code=422,
+                ) from exc
+            normalized["extensions"] = validated.model_dump(mode="json")
+        return normalized
+
     async def _require_owned_bot(self, user: User, bot_id: uuid.UUID) -> Bot:
         bot = await self._repo.get_active_bot(bot_id)
         if bot is None:

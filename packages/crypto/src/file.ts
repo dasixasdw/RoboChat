@@ -10,6 +10,7 @@
 
 import { aesGcmDecrypt, aesGcmEncrypt } from './aes';
 import { randomBytes, utf8 } from './bytes';
+import { hkdfSha256 } from './hkdf';
 
 /** 文件密钥长度（AES-256）。 */
 export const FILE_KEY_BYTES = 32;
@@ -29,6 +30,12 @@ export interface EncryptedFile {
 export interface FileCryptoOptions {
   /** 原始文件名（参与 AAD，下载时必须一致）。 */
   name: string;
+  /**
+   * 启用确定性内容寻址加密（Convergent Encryption）：
+   * 同一份明文 + 同一文件名派生相同密钥与 IV，产生相同密文与 sha256，
+   * 使服务端按密文 sha256 精准去重，相同文件只保留同一份物理缓存。
+   */
+  deterministic?: boolean;
 }
 
 /** 文件 AAD：把密文与文件名绑定。 */
@@ -48,16 +55,30 @@ export async function sha256Hex(data: Uint8Array): Promise<string> {
   return toHex(new Uint8Array(digest));
 }
 
+const CONVERGENT_KEY_SALT = utf8('robochat.file.convergent.key.v1');
+const CONVERGENT_IV_SALT = utf8('robochat.file.convergent.iv.v1');
+
 /** 加密文件字节：返回密文、密钥、IV 与密文摘要。 */
 export async function encryptFile(
   plaintext: Uint8Array,
   options: FileCryptoOptions,
 ): Promise<EncryptedFile> {
-  const key = randomBytes(FILE_KEY_BYTES);
-  const iv = randomBytes(FILE_IV_BYTES);
+  const aad = fileAad(options.name);
+  let key: Uint8Array;
+  let iv: Uint8Array;
+  if (options.deterministic === true) {
+    const contentDigest = new Uint8Array(
+      await globalThis.crypto.subtle.digest('SHA-256', new Uint8Array(plaintext)),
+    );
+    key = await hkdfSha256(contentDigest, CONVERGENT_KEY_SALT, aad, FILE_KEY_BYTES);
+    iv = await hkdfSha256(contentDigest, CONVERGENT_IV_SALT, aad, FILE_IV_BYTES);
+  } else {
+    key = randomBytes(FILE_KEY_BYTES);
+    iv = randomBytes(FILE_IV_BYTES);
+  }
   const ciphertext = await aesGcmEncrypt(key, plaintext, {
     iv,
-    additionalData: fileAad(options.name),
+    additionalData: aad,
   });
   return { ciphertext, key, iv, sha256: await sha256Hex(ciphertext) };
 }

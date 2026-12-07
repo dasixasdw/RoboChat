@@ -229,7 +229,7 @@ export async function uploadEncryptedFileForChat(
   deps: UploadFileDeps = { uploadFile: (input) => apiClient.uploadFile(input) },
 ): Promise<{ envelopeText: string; payload: ChatFilePayload; cached: boolean }> {
   const plaintext = new Uint8Array(await file.arrayBuffer());
-  const encrypted = await encryptFile(plaintext, { name: file.name });
+  const encrypted = await encryptFile(plaintext, { name: file.name, deterministic: true });
   const uploaded = await deps.uploadFile({
     filename: file.name,
     sha256: encrypted.sha256,
@@ -263,7 +263,10 @@ export async function uploadEncryptedImageForChat(
     new Blob([plaintext], { type: validated.mime }),
     plaintext,
   );
-  const encrypted = await encryptFile(plaintext, { name: validated.filename });
+  const encrypted = await encryptFile(plaintext, {
+    name: validated.filename,
+    deterministic: true,
+  });
   const uploaded = await deps.uploadFile({
     filename: validated.filename,
     sha256: encrypted.sha256,

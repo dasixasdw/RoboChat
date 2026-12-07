@@ -9,7 +9,7 @@ import { decryptFile, encryptFile, sha256Hex } from '@robochat/crypto/file';
 
 import { apiClient } from '../auth/api';
 import { buildFileAddress, parseFileAddress } from './address';
-import { saveFileAddress } from './keyring';
+import { loadFileAddress, saveFileAddress } from './keyring';
 
 export interface UploadedFile {
   file: FileOut;
@@ -24,10 +24,10 @@ export interface DownloadedFile {
   filename: string;
 }
 
-/** 加密并上传单个文件（密文缓存命中时服务端直接返回）。 */
+/** 加密并上传单个文件（同文件确定性加密命中服务端同一份缓存，不重复落盘也不重复建记录）。 */
 export async function uploadFileEncrypted(file: File): Promise<UploadedFile> {
   const plaintext = new Uint8Array(await file.arrayBuffer());
-  const encrypted = await encryptFile(plaintext, { name: file.name });
+  const encrypted = await encryptFile(plaintext, { name: file.name, deterministic: true });
 
   const uploaded = await apiClient.uploadFile({
     filename: file.name,
@@ -36,15 +36,36 @@ export async function uploadFileEncrypted(file: File): Promise<UploadedFile> {
     data: encrypted.ciphertext,
   });
 
-  const address = buildFileAddress({
-    fileId: uploaded.file.id,
-    shareToken: uploaded.share_token,
-    key: encrypted.key,
-    iv: encrypted.iv,
-    name: file.name,
-    contentType: file.type.length > 0 ? file.type : null,
-  });
-  saveFileAddress(uploaded.file.id, address);
+  // 服务端复用同用户已有的同名同密文缓存行时 share_token 可能为空（保留旧分享链接不失效）：
+  // 优先复用本机密钥环中已保存的地址；若为新设备则轮换一次令牌生成可用分享地址。
+  let address: string;
+  if (uploaded.share_token.length > 0) {
+    address = buildFileAddress({
+      fileId: uploaded.file.id,
+      shareToken: uploaded.share_token,
+      key: encrypted.key,
+      iv: encrypted.iv,
+      name: file.name,
+      contentType: file.type.length > 0 ? file.type : null,
+    });
+    saveFileAddress(uploaded.file.id, address);
+  } else {
+    const existingAddress = loadFileAddress(uploaded.file.id);
+    if (existingAddress !== null) {
+      address = existingAddress;
+    } else {
+      const rotated = await apiClient.rotateFileShare(uploaded.file.id);
+      address = buildFileAddress({
+        fileId: uploaded.file.id,
+        shareToken: rotated.share_token,
+        key: encrypted.key,
+        iv: encrypted.iv,
+        name: file.name,
+        contentType: file.type.length > 0 ? file.type : null,
+      });
+      saveFileAddress(uploaded.file.id, address);
+    }
+  }
 
   return { file: uploaded.file, address, cached: uploaded.cached };
 }

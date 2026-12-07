@@ -30,6 +30,7 @@ from app.modules.ai import (
 from app.modules.bots.repository import BotRepository
 from app.modules.conversations import ConversationRepository, ConversationService
 from app.modules.messages import EVENT_MESSAGE_CREATED, Mention, MessageCreatedPayload
+from app.modules.users import UserService
 
 logger = structlog.get_logger(__name__)
 
@@ -87,7 +88,17 @@ async def _on_message_created(event: DomainEvent) -> None:
 
         bot_ids = await conversation_service.get_bot_member_ids(payload.conversation_id)
         bots_to_run: list[
-            tuple[uuid.UUID, str, str | None, str | None, str | None, list[str], str | None]
+            tuple[
+                uuid.UUID,
+                uuid.UUID,
+                str,
+                str | None,
+                str | None,
+                str | None,
+                list[str],
+                str | None,
+                dict[str, object],
+            ]
         ] = []
         for bot_id in bot_ids:
             member = await conversation_repo.get_member(payload.conversation_id, "bot", bot_id)
@@ -109,22 +120,41 @@ async def _on_message_created(event: DomainEvent) -> None:
             bots_to_run.append(
                 (
                     bot.id,
+                    bot.owner_id,
                     bot.name,
                     bot.provider,
                     bot.model,
                     bot.system_prompt,
                     list(bot.tools or []),
                     bot.api_key_ciphertext,
+                    dict(bot.params or {}),
                 )
             )
 
         secrets = AISecretBox(settings)
-        for bot_id, name, provider, model, system_prompt, tools, api_key_ciphertext in bots_to_run:
+        user_service = UserService(session)
+        for (
+            bot_id,
+            owner_id,
+            name,
+            provider,
+            model,
+            system_prompt,
+            tools,
+            api_key_ciphertext,
+            params,
+        ) in bots_to_run:
             try:
                 # Bot 自身 provider 凭证优先，未配置则回退到全局 AI_PROVIDER_API_KEY。
                 # 密文无法解密时抛错（不静默回退），由下方 except 记录并跳过该 Bot。
                 api_key = secrets.decrypt_text(api_key_ciphertext) if api_key_ciphertext else None
                 api_key = api_key or settings.ai_provider_api_key
+                owner = await user_service.find_by_id(owner_id)
+                owner_is_superuser = bool(owner.is_superuser) if owner is not None else False
+                raw_temp = params.get("temperature")
+                temperature = float(raw_temp) if isinstance(raw_temp, int | float) else None
+                raw_extensions = params.get("extensions")
+                extensions = raw_extensions if isinstance(raw_extensions, dict) else None
                 await AIRunService(session, settings).start_bot(
                     bot=BotSpec(
                         bot_id=bot_id,
@@ -134,6 +164,9 @@ async def _on_message_created(event: DomainEvent) -> None:
                         system_prompt=system_prompt,
                         api_key=api_key,
                         tools=tools,
+                        temperature=temperature,
+                        extensions=extensions,
+                        owner_is_superuser=owner_is_superuser,
                     ),
                     conversation_id=payload.conversation_id,
                     payload=BotRunCreateRequest(

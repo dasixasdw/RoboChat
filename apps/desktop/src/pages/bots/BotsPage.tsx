@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 
 import { apiClient } from '../../features/auth/api';
+import { countBotExtensions } from '../../features/bots/localExtensions';
 
 export interface BotsPageProps {
   /** 测试注入 */
@@ -107,6 +108,13 @@ export function BotsPage({ listBots, deleteBot }: BotsPageProps = {}) {
               {bots.map((bot) => {
                 const busy = busyId === bot.id;
                 const confirming = confirmingId === bot.id;
+                const extCounts = countBotExtensions(bot.params, bot.tools);
+                const badges = [
+                  extCounts.plugins > 0 ? `${extCounts.plugins} Plugin` : null,
+                  extCounts.skills > 0 ? `${extCounts.skills} Skill` : null,
+                  extCounts.mcpServers > 0 ? `${extCounts.mcpServers} MCP` : null,
+                  extCounts.tools > 0 ? `${extCounts.tools} 工具` : null,
+                ].filter((item): item is string => item !== null);
                 return (
                   <li
                     key={bot.id}
@@ -141,6 +149,18 @@ export function BotsPage({ listBots, deleteBot }: BotsPageProps = {}) {
                         <p className="mt-0.5 truncate font-mono text-[11px] text-slate-400">
                           {[bot.provider, bot.model].filter(Boolean).join(' · ') || '未配置模型'}
                         </p>
+                        {badges.length > 0 ? (
+                          <div className="mt-1.5 flex flex-wrap gap-1">
+                            {badges.map((badge) => (
+                              <span
+                                key={badge}
+                                className="rounded border border-cyan-500/25 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] text-cyan-300"
+                              >
+                                {badge}
+                              </span>
+                            ))}
+                          </div>
+                        ) : null}
                       </div>
                       <div className="flex shrink-0 items-center gap-1.5">
                         {confirming ? (

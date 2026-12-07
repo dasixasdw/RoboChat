@@ -41,6 +41,7 @@ from app.modules.bots import (
     unregister_trigger_handlers,
 )
 from app.modules.bots.principal import BotPrincipalProvider
+from app.modules.extensions import reset_extension_catalog
 from app.modules.files import FileService
 from app.modules.presence import reset_presence_service
 from app.modules.realtime import register_event_handlers, unregister_event_handlers
@@ -130,6 +131,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # 先清空再注册，保证同一进程内多次 create_app（测试）不会重复订阅。
         reset_event_bus()
         reset_presence_service()
+        reset_extension_catalog()
         register_event_handlers()
         register_audit_handlers()
         # Bot 触发：订阅 message.created，创建统一 ai_runs 运行记录（Worker 轮询拾取）。

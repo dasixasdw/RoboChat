@@ -89,14 +89,20 @@ async def test_overview_aggregates_hosts_and_transports(manager: ConnectionManag
 
     hosts = {host.peer_ip: host for host in overview.hosts}
     assert hosts["10.0.0.5"].connections == 2
+    assert hosts["10.0.0.5"].ip_scope == "private"
     assert hosts["10.0.0.5"].transports == ["tcp", "ws"]
     assert hosts["10.0.0.9"].users == [user_b]
+    assert overview.active_connections == 3
+    assert overview.idle_connections == 0
+    assert overview.viewer_scope == "global"
 
     # 连接明细带元数据与计数
     by_id = {item.connection_id: item for item in overview.connections}
     assert by_id[first.connection_id].transport == "tcp"
+    assert by_id[first.connection_id].ip_scope == "private"
+    assert by_id[first.connection_id].queue_depth == 0
     assert by_id[first.connection_id].bytes_in is not None
-    assert by_id[second.connection_id].bytes_in is None  # WS 无字节统计
+    assert by_id[second.connection_id].bytes_in is None  # 测试假对象无字节统计
 
 
 @pytest.mark.asyncio
@@ -122,4 +128,9 @@ async def test_overview_counts_events_and_last_seen(manager: ConnectionManager) 
     item = overview.connections[0]
     assert item.events_in == 1
     assert item.events_out == 1
+    assert item.events_in_per_sec > 0
+    assert item.events_out_per_sec > 0
+    assert item.ip_scope == "loopback"
     assert item.last_seen_at.timestamp() >= before
+    assert overview.events_in_per_sec > 0
+    assert overview.events_out_per_sec > 0
