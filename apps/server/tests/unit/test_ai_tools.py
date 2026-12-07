@@ -102,6 +102,8 @@ def test_default_registry_exposes_builtin_tools() -> None:
         "calculator",
         "echo",
         "get_conversation_history",
+        "find_skills",
+        "summarize_conversation",
         "create_todo",
         "get_pending_todos",
         "complete_todo",
