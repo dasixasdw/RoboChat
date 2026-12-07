@@ -209,12 +209,12 @@ jobs:
       - name: List release files
         run: find dist -type f -printf '%p (%s bytes)\n' | sort
 
-      - name: Create draft Release
+      - name: Publish Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.inputs.tag || github.ref_name }}
           name: RoboChat ${{ github.event.inputs.tag || github.ref_name }}
-          draft: true
+          draft: false
           prerelease: false
           generate_release_notes: true
           files: |
