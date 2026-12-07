@@ -2020,9 +2020,12 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
                   onSend={handleSend}
                   onFiles={handleSendFiles}
                   mentionCandidates={mentionCandidates}
+                  defaultBotName={
+                    mentionCandidates.find((item) => item.type === 'bot')?.name ?? null
+                  }
                   maxLength={2000}
                   disabled={activeConversation === null}
-                  placeholder={activeConversation === null ? '选择一个会话开始聊天' : '输入消息…'}
+                  placeholder={activeConversation === null ? '选择一个会话开始聊天' : '输入消息，或输入 / 使用工具…'}
                 />
               </>
             ) : null}

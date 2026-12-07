@@ -105,7 +105,11 @@ for line in sys.stdin:
             assert cat_resp.status_code == 200, cat_resp.text
             cat = cat_resp.json()
             assert cat["directory_exists"] is True
-            assert [s["id"] for s in cat["skills"]] == ["Bug-Triage"]
+            assert [s["id"] for s in cat["skills"]] == [
+                "Bug-Triage",
+                "find-skills",
+                "summarize-context",
+            ]
             assert [m["id"] for m in cat["mcp_servers"]] == ["demo"]
             assert len(cat["builtin_tools"]) >= 5
 

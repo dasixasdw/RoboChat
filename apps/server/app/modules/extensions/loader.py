@@ -289,8 +289,42 @@ class ExtensionCatalogSnapshot:
         return out
 
 
+def _builtin_skills() -> list[BotSkillSpec]:
+    """内置默认 Skills（无需额外文件即出现在扩展目录中，可被同名服务端文件覆盖）。"""
+    return [
+        BotSkillSpec(
+            id="find-skills",
+            name="find-skills（技能与工具发现）",
+            description="搜索并推荐当前已装载的 Skills、Plugins、MCP 与内置工具",
+            content=(
+                "当用户询问「有哪些技能/工具」、输入 `/find-skills` 或需要查找合适能力时：\n"
+                "1. 调用 `find_skills` 工具检索所有已装载的 Skills、Plugins、MCP 与内置工具；\n"
+                "2. 按分类清晰列出名称、用途与使用方式（如输入 `/` 唤起工具指令菜单）。"
+            ),
+            tags=["skills", "find-skills", "tools", "discovery"],
+            enabled=True,
+            source="server",
+        ),
+        BotSkillSpec(
+            id="summarize-context",
+            name="总结上文（全群发言汇总）",
+            description="读取群聊所有成员的近期发言，按议题、发言人观点与待办生成结构化总结",
+            content=(
+                "当用户要求「总结上文」「总结群聊」或输入 `/summarize` 时：\n"
+                "1. 优先调用 `summarize_conversation` 工具拉取近期群聊记录（默认 50 条）；\n"
+                "2. 务必覆盖群内**所有发言成员**的关键内容（依据 `[发言人]:` 归属），"
+                "不要只总结最后一条消息；\n"
+                "3. 按「核心议题与结论」「各成员主要观点」「待办事项与后续行动」结构化输出。"
+            ),
+            tags=["summary", "summarize", "总结", "群聊"],
+            enabled=True,
+            source="server",
+        ),
+    ]
+
+
 def scan_extensions_dir(root: Path) -> ExtensionCatalogSnapshot:
-    """扫描服务端本地扩展目录（skills/、plugins/、mcp.json、mcp/*.json）。"""
+    """扫描服务端本地扩展目录（skills/、plugins/、mcp.json、mcp/*.json），并合并内置默认 Skills。"""
     resolved = root.resolve()
     now = datetime.now(UTC)
     if not resolved.exists() or not resolved.is_dir():
@@ -298,6 +332,7 @@ def scan_extensions_dir(root: Path) -> ExtensionCatalogSnapshot:
             extensions_dir=str(resolved),
             directory_exists=False,
             loaded_at=now,
+            skills=_builtin_skills(),
         )
 
     warnings: list[str] = []
@@ -311,6 +346,10 @@ def scan_extensions_dir(root: Path) -> ExtensionCatalogSnapshot:
         skills.extend(
             _scan_skills_folder(skills_dir, source="server", plugin_id=None, warnings=warnings)
         )
+    existing_skill_ids = {s.id for s in skills}
+    for builtin in _builtin_skills():
+        if builtin.id not in existing_skill_ids:
+            skills.append(builtin)
 
     # 2. Standalone MCP configs: mcp.json and mcp/*.json
     mcp_files: list[Path] = []

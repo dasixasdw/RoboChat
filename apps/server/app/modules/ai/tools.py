@@ -67,11 +67,19 @@ class TodoAccessor(Protocol):
     async def complete(self, todo_id: str) -> dict[str, Any]: ...
 
 
+class SkillCatalogReader(Protocol):
+    """只读技能与扩展目录查询句柄（供 find_skills 工具搜索可用 Skills/Plugins/MCP/内置工具）。"""
+
+    async def search(
+        self, *, query: str = "", include_builtin_tools: bool = True
+    ) -> dict[str, Any]: ...
+
+
 @dataclass(frozen=True, slots=True)
 class ToolContext:
     """一次工具执行可用的、已约束的运行时上下文。
 
-    只暴露标识符与受约束的能力句柄（``conversation`` / ``todos``）；句柄为
+    只暴露标识符与受约束的能力句柄（``conversation`` / ``todos`` / ``skills``）；句柄为
     ``None`` 表示该运行不提供相应能力（例如没有 Bot 身份）。工具不应据此拿到
     任何底层基础设施对象。
     """
@@ -83,6 +91,7 @@ class ToolContext:
     bot_id: uuid.UUID | None = None
     conversation: ConversationReader | None = None
     todos: TodoAccessor | None = None
+    skills: SkillCatalogReader | None = None
 
 
 class Tool(Protocol):
@@ -121,6 +130,34 @@ _HISTORY_PARAMETERS = {
         "limit": {
             "type": "integer",
             "description": "返回最近消息条数（1-100，默认 20）",
+            "minimum": 1,
+            "maximum": 100,
+        }
+    },
+    "additionalProperties": False,
+}
+
+_FIND_SKILLS_PARAMETERS = {
+    "type": "object",
+    "properties": {
+        "query": {
+            "type": "string",
+            "description": "按名称、标签或描述筛选技能与工具的关键字（留空返回全部）",
+        },
+        "include_builtin_tools": {
+            "type": "boolean",
+            "description": "是否同时返回服务端内置工具列表（默认 true）",
+        },
+    },
+    "additionalProperties": False,
+}
+
+_SUMMARIZE_CONVERSATION_PARAMETERS = {
+    "type": "object",
+    "properties": {
+        "limit": {
+            "type": "integer",
+            "description": "需要汇总的最近群聊消息条数（1-100，默认 50）",
             "minimum": 1,
             "maximum": 100,
         }
@@ -312,6 +349,78 @@ class GetConversationHistoryTool:
             "messages": [
                 {"role": message.role, "content": message.content} for message in messages
             ],
+        }
+
+
+class FindSkillsTool:
+    """搜索当前可用的 Skills、Plugins、MCP 与内置工具（find-skills）。"""
+
+    name = "find_skills"
+    description = (
+        "搜索当前 RoboChat 可用的 Skills、Plugins、MCP 服务及内置工具。"
+        "当用户询问有哪些技能、如何使用 / 工具或查找特定能力时调用。"
+    )
+    parameters = _FIND_SKILLS_PARAMETERS
+
+    async def execute(self, arguments: dict[str, Any], context: ToolContext | None) -> Any:
+        query = str(arguments.get("query") or "").strip()
+        include_builtin = bool(arguments.get("include_builtin_tools", True))
+        if context is not None and context.skills is not None:
+            return await context.skills.search(
+                query=query,
+                include_builtin_tools=include_builtin,
+            )
+        q = query.lower()
+        tools = [
+            {"name": t.name, "description": t.description}
+            for t in get_default_tool_registry().all_tools()
+            if not q or q in t.name.lower() or q in t.description.lower()
+        ]
+        return {
+            "query": query,
+            "skills": [],
+            "plugins": [],
+            "mcp_servers": [],
+            "builtin_tools": tools if include_builtin else [],
+        }
+
+
+class SummarizeConversationTool:
+    """拉取当前群聊/会话所有成员的近期发言（带发言人标识），供模型进行结构化上文总结。"""
+
+    name = "summarize_conversation"
+    description = (
+        "读取当前群聊/会话中所有成员的近期发言（含每位发言人名称与内容），"
+        "用于全面总结上文讨论要点、各方观点、结论与待办事项。"
+    )
+    parameters = _SUMMARIZE_CONVERSATION_PARAMETERS
+
+    async def execute(self, arguments: dict[str, Any], context: ToolContext | None) -> Any:
+        if context is None or context.conversation is None:
+            raise AppError(
+                ErrorCode.BOT_CONTEXT_UNAVAILABLE,
+                "当前运行不提供会话读取能力",
+                status_code=422,
+            )
+        limit = max(1, min(int(arguments.get("limit", 50)), 100))
+        messages = await context.conversation.recent_messages(limit=limit)
+        speakers: list[str] = []
+        seen_speakers: set[str] = set()
+        for msg in messages:
+            if msg.role == "user" and msg.content.startswith("[") and "]: " in msg.content:
+                speaker = msg.content[1 : msg.content.index("]: ")].strip()
+                if speaker and speaker not in seen_speakers:
+                    seen_speakers.add(speaker)
+                    speakers.append(speaker)
+        return {
+            "conversation_id": str(context.conversation_id),
+            "count": len(messages),
+            "speakers": speakers,
+            "instruction": (
+                "请覆盖以上所有群成员的发言进行总结：按「核心议题与结论」「各成员主要观点」"
+                "「待办事项与后续行动」分点输出，不要遗漏任何参与者的关键发言。"
+            ),
+            "messages": [{"role": m.role, "content": m.content} for m in messages],
         }
 
 
@@ -637,6 +746,8 @@ def build_default_tool_registry() -> ToolRegistry:
             CalculatorTool(),
             EchoTool(),
             GetConversationHistoryTool(),
+            FindSkillsTool(),
+            SummarizeConversationTool(),
             CreateTodoTool(),
             GetPendingTodosTool(),
             CompleteTodoTool(),
@@ -665,9 +776,12 @@ __all__ = [
     "ConversationReader",
     "CreateTodoTool",
     "EchoTool",
+    "FindSkillsTool",
     "GetConversationHistoryTool",
     "GetCurrentTimeTool",
     "GetPendingTodosTool",
+    "SkillCatalogReader",
+    "SummarizeConversationTool",
     "TodoAccessor",
     "Tool",
     "ToolCallRunner",

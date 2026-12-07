@@ -291,3 +291,62 @@ describe('Composer：群聊 @ 成员弹窗', () => {
     expect(screen.queryByTestId('composer-mention-menu')).toBeNull();
   });
 });
+
+describe('Composer：/ 工具指令弹窗', () => {
+  function renderWithBot(initial = '') {
+    const onSend = vi.fn();
+    let current = initial;
+    const onChange = vi.fn((next: string) => {
+      current = next;
+      rerender(
+        <Composer
+          value={current}
+          onChange={onChange}
+          onSend={onSend}
+          defaultBotName="DeepSeek"
+        />,
+      );
+    });
+    const { rerender } = render(
+      <Composer value={current} onChange={onChange} onSend={onSend} defaultBotName="DeepSeek" />,
+    );
+    return { onSend, getValue: () => current };
+  }
+
+  it('输入 / 弹出工具菜单，支持中文关键字筛选与 Enter 插入且自动带 @Bot', () => {
+    const { onSend, getValue } = renderWithBot();
+    const textarea = screen.getByRole('textbox') as HTMLTextAreaElement;
+
+    fireEvent.change(textarea, { target: { value: '/', selectionStart: 1 } });
+    expect(screen.getByTestId('composer-slash-menu')).toBeTruthy();
+    expect(screen.getByTestId('slash-option-summarize')).toBeTruthy();
+    expect(screen.getByTestId('slash-option-find-skills')).toBeTruthy();
+
+    // 输入中文关键字过滤
+    fireEvent.change(textarea, { target: { value: '/总结', selectionStart: 3 } });
+    expect(screen.getAllByRole('option')).toHaveLength(1);
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+
+    expect(onSend).not.toHaveBeenCalled();
+    expect(getValue()).toBe('/summarize @DeepSeek ');
+    expect(screen.queryByTestId('composer-slash-menu')).toBeNull();
+  });
+
+  it('正文中的斜杠或 URL 不误触发 / 弹窗，支持 Esc 关闭', () => {
+    const { getValue } = renderWithBot();
+    const textarea = screen.getByRole('textbox') as HTMLTextAreaElement;
+
+    fireEvent.change(textarea, { target: { value: 'https://example.com', selectionStart: 19 } });
+    expect(screen.queryByTestId('composer-slash-menu')).toBeNull();
+
+    fireEvent.change(textarea, { target: { value: '/find', selectionStart: 5 } });
+    expect(screen.getByTestId('slash-option-find-skills')).toBeTruthy();
+    fireEvent.mouseDown(screen.getByTestId('slash-option-find-skills'));
+    expect(getValue()).toBe('/find-skills @DeepSeek ');
+
+    fireEvent.change(textarea, { target: { value: '/', selectionStart: 1 } });
+    expect(screen.getByTestId('composer-slash-menu')).toBeTruthy();
+    fireEvent.keyDown(textarea, { key: 'Escape' });
+    expect(screen.queryByTestId('composer-slash-menu')).toBeNull();
+  });
+});

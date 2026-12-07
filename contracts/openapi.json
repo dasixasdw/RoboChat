@@ -4701,7 +4701,7 @@
   "info": {
     "description": "RoboChat 服务端：IM 底座 + Bot/AI 扩展",
     "title": "RoboChat API",
-    "version": "1.1.6"
+    "version": "1.1.7"
   },
   "openapi": "3.1.0",
   "paths": {

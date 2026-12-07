@@ -20,6 +20,13 @@ import {
   findActiveMentionQuery,
   type MentionCandidate,
 } from './mentionTrigger';
+import {
+  applySlashCommandSelection,
+  DEFAULT_SLASH_COMMANDS,
+  filterSlashCommands,
+  findActiveSlashQuery,
+  type SlashCommandItem,
+} from './slashCommandTrigger';
 import { COMPOSER_MIN_HEIGHT, resizeHeightFromDrag } from './resize';
 
 export interface ComposerProps {
@@ -33,6 +40,10 @@ export interface ComposerProps {
   onFiles?: (files: File[]) => void;
   /** 群聊/会话内可 @ 的候选列表（Bot 与成员）；输入 `@` 时弹出选择菜单 */
   mentionCandidates?: MentionCandidate[];
+  /** 输入 `/` 时展示的工具指令列表（默认使用内置 `/summarize`、`/find-skills` 等） */
+  slashCommands?: readonly SlashCommandItem[];
+  /** 当前会话默认响应 `/` 指令的 Bot 名称（有值时自动附带 `@BotName` 兼容所有触发策略） */
+  defaultBotName?: string | null;
   disabled?: boolean;
   /** 字数上限；不传则不限制、不显示计数 */
   maxLength?: number;
@@ -53,6 +64,8 @@ export function Composer({
   onSend,
   onFiles,
   mentionCandidates = [],
+  slashCommands = DEFAULT_SLASH_COMMANDS,
+  defaultBotName = null,
   disabled = false,
   maxLength,
   placeholder,
@@ -63,7 +76,9 @@ export function Composer({
   const [resizing, setResizing] = useState(false);
   const [caret, setCaret] = useState(0);
   const [dismissedAt, setDismissedAt] = useState<number | null>(null);
+  const [dismissedSlashAt, setDismissedSlashAt] = useState<number | null>(null);
   const [activeMentionIndex, setActiveMentionIndex] = useState(0);
+  const [activeSlashIndex, setActiveSlashIndex] = useState(0);
   const dragStartRef = useRef({ startY: 0, startHeight: COMPOSER_MIN_HEIGHT });
   const dragDepthRef = useRef(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -86,6 +101,22 @@ export function Composer({
   const mentionMenuOpen = activeMentionQuery !== null && filteredMentions.length > 0;
   const safeMentionIndex =
     filteredMentions.length > 0 ? activeMentionIndex % filteredMentions.length : 0;
+
+  const activeSlashQuery = useMemo(() => {
+    if (disabled || mentionMenuOpen || slashCommands.length === 0) return null;
+    const found = findActiveSlashQuery(value, caret);
+    if (found !== null && dismissedSlashAt === found.start) return null;
+    return found;
+  }, [disabled, mentionMenuOpen, slashCommands.length, value, caret, dismissedSlashAt]);
+
+  const filteredSlashCommands = useMemo(() => {
+    if (activeSlashQuery === null) return [];
+    return filterSlashCommands(slashCommands, activeSlashQuery.query);
+  }, [activeSlashQuery, slashCommands]);
+
+  const slashMenuOpen = activeSlashQuery !== null && filteredSlashCommands.length > 0;
+  const safeSlashIndex =
+    filteredSlashCommands.length > 0 ? activeSlashIndex % filteredSlashCommands.length : 0;
 
   // 拖动调整高度：按下时记录起点，拖动期间在 window 上跟踪移动/释放。
   useEffect(() => {
@@ -113,7 +144,9 @@ export function Composer({
     // 受控输入 + maxLength 兜底：超出上限不向上传递（原生 maxLength 之外的第二层保护）
     if (maxLength !== undefined && next.length > maxLength) return;
     setDismissedAt(null);
+    setDismissedSlashAt(null);
     setActiveMentionIndex(0);
+    setActiveSlashIndex(0);
     setCaret(event.target.selectionStart ?? next.length);
     onChange(next);
   }
@@ -139,10 +172,33 @@ export function Composer({
     });
   }
 
+  function selectSlashCommand(item: SlashCommandItem) {
+    if (activeSlashQuery === null) return;
+    const { nextValue, nextCaret } = applySlashCommandSelection(
+      value,
+      activeSlashQuery,
+      item,
+      defaultBotName,
+    );
+    if (maxLength !== undefined && nextValue.length > maxLength) return;
+    setDismissedSlashAt(null);
+    setActiveSlashIndex(0);
+    setCaret(nextCaret);
+    onChange(nextValue);
+    requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(nextCaret, nextCaret);
+      }
+    });
+  }
+
   function send() {
     const content = value.trim();
     if (disabled || content.length === 0) return;
     setDismissedAt(null);
+    setDismissedSlashAt(null);
     onSend(content, parseMentions(content));
   }
 
@@ -172,6 +228,35 @@ export function Composer({
       if (event.key === 'Escape' && activeMentionQuery !== null) {
         event.preventDefault();
         setDismissedAt(activeMentionQuery.start);
+        return;
+      }
+    }
+
+    // `/` 工具指令弹窗打开时优先响应上下键、Enter/Tab 确认与 Esc 关闭
+    if (slashMenuOpen && !composing && !event.nativeEvent.isComposing) {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        setActiveSlashIndex((prev) => (prev + 1) % filteredSlashCommands.length);
+        return;
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        setActiveSlashIndex(
+          (prev) => (prev - 1 + filteredSlashCommands.length) % filteredSlashCommands.length,
+        );
+        return;
+      }
+      if (event.key === 'Enter' || event.key === 'Tab') {
+        const chosen = filteredSlashCommands[safeSlashIndex];
+        if (chosen !== undefined) {
+          event.preventDefault();
+          selectSlashCommand(chosen);
+          return;
+        }
+      }
+      if (event.key === 'Escape' && activeSlashQuery !== null) {
+        event.preventDefault();
+        setDismissedSlashAt(activeSlashQuery.start);
         return;
       }
     }
@@ -329,6 +414,71 @@ export function Composer({
         </div>
       ) : null}
 
+      {slashMenuOpen ? (
+        <div
+          role="listbox"
+          aria-label="选择工具指令"
+          data-testid="composer-slash-menu"
+          className="absolute bottom-full left-0 right-0 z-30 mb-2 overflow-hidden rounded-2xl border border-slate-700/80 bg-slate-900/95 shadow-2xl backdrop-blur-xl"
+        >
+          <div className="flex items-center justify-between border-b border-slate-800/80 px-3 py-1.5 text-[11px] text-slate-400">
+            <span>
+              使用 `/` 工具与 Skills
+              {defaultBotName ? (
+                <span className="ml-1.5 text-cyan-300">· 将由 @{defaultBotName} 执行</span>
+              ) : null}
+            </span>
+            <span className="hidden font-mono text-[10px] text-slate-500 sm:inline">
+              ↑↓ 选择 · Enter 确认 · Esc 关闭
+            </span>
+          </div>
+          <ul className="max-h-60 overflow-y-auto p-1.5">
+            {filteredSlashCommands.map((item, idx) => {
+              const selected = idx === safeSlashIndex;
+              return (
+                <li key={item.command}>
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={selected}
+                    data-testid={`slash-option-${item.command}`}
+                    onMouseEnter={() => setActiveSlashIndex(idx)}
+                    onMouseDown={(event) => {
+                      event.preventDefault();
+                      selectSlashCommand(item);
+                    }}
+                    className={`flex w-full items-start justify-between gap-3 rounded-xl px-2.5 py-2 text-left transition ${
+                      selected
+                        ? 'bg-sky-500/20 text-slate-50 ring-1 ring-sky-400/40'
+                        : 'text-slate-200 hover:bg-slate-800/70'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs font-semibold text-cyan-300">
+                          /{item.command}
+                        </span>
+                        <span className="truncate text-xs font-medium text-slate-100">
+                          {item.title}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 truncate text-[11px] text-slate-400">
+                        {item.description}
+                      </p>
+                    </div>
+                    {item.badge ? (
+                      <span className="mt-0.5 shrink-0 rounded border border-indigo-400/30 bg-indigo-500/15 px-1.5 py-0.5 font-mono text-[9px] text-indigo-200">
+                        {item.badge}
+                      </span>
+                    ) : null}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
+
       <div
         role="separator"
         aria-label="拖动调整输入框高度"
@@ -388,6 +538,8 @@ export function Composer({
               <span className="rc-kbd">Enter</span> 发送
               <span className="text-slate-600">·</span>
               <span className="rc-kbd">Shift+Enter</span> 换行
+              <span className="text-slate-600">·</span>
+              <span className="rc-kbd">/</span> 工具
               {onFiles !== undefined ? (
                 <span className="hidden items-center gap-1.5 md:inline-flex">
                   <span className="text-slate-600">·</span>

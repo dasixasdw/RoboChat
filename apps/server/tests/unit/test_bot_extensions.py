@@ -122,7 +122,11 @@ def test_scan_extensions_dir_and_resolve(tmp_path: Path) -> None:
     snapshot = scan_extensions_dir(tmp_path)
     assert snapshot.directory_exists is True
     assert snapshot.warnings == []
-    assert [s.id for s in snapshot.skills] == ["SQL-Helper"]
+    assert [s.id for s in snapshot.skills] == [
+        "SQL-Helper",
+        "find-skills",
+        "summarize-context",
+    ]
     assert [m.id for m in snapshot.mcp_servers] == ["weather"]
     assert len(snapshot.plugins) == 1
     assert snapshot.plugins[0].id == "ops-kit"
@@ -352,3 +356,49 @@ for line in sys.stdin:
     ) as session:
         res = await session.call_tool("reverse", {"text": "RoboChat"})
         assert res["output"] == "tahCoboR"
+
+
+@pytest.mark.asyncio
+async def test_find_skills_and_summarize_conversation_tools() -> None:
+    import uuid
+
+    from app.modules.ai.schemas import AIMessage
+    from app.modules.ai.tools import (
+        FindSkillsTool,
+        SummarizeConversationTool,
+        ToolContext,
+    )
+    from app.modules.ai.worker import _detect_slash_command_boost
+
+    class _FakeConversation:
+        async def recent_messages(self, *, limit: int = 20) -> list[AIMessage]:
+            _ = limit
+            return [
+                AIMessage(role="user", content="[Alice]: 我们今晚 8 点发布 v1.1.7"),
+                AIMessage(role="user", content="[wyh]: 我负责验证群聊总结功能"),
+                AIMessage(role="assistant", content="收到，我会汇总大家的发言"),
+            ]
+
+    ctx = ToolContext(
+        conversation_id=uuid.uuid4(),
+        run_id=uuid.uuid4(),
+        actor_type="bot",
+        conversation=_FakeConversation(),
+    )
+
+    summary_res = await SummarizeConversationTool().execute({"limit": 30}, ctx)
+    assert summary_res["count"] == 3
+    assert summary_res["speakers"] == ["Alice", "wyh"]
+    assert "覆盖以上所有群成员" in summary_res["instruction"]
+
+    find_res = await FindSkillsTool().execute({"query": "summarize"}, ctx)
+    assert any(t["name"] == "summarize_conversation" for t in find_res["builtin_tools"])
+
+    tools, prompt = _detect_slash_command_boost(
+        [{"role": "user", "content": "[Alice]: /summarize @DeepSeek"}]
+    )
+    assert "summarize_conversation" in tools
+    assert "所有人的近期发言" in prompt
+
+    skill_tools, _ = _detect_slash_command_boost([{"role": "user", "content": "/find-skills"}])
+    assert skill_tools == ["find_skills"]

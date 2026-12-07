@@ -206,6 +206,94 @@ class _BotTodoAccessor:
             return todo.model_dump(mode="json")
 
 
+class _WorkerSkillCatalogReader:
+    """为 `find_skills` 工具提供服务端扩展目录与内置工具的只读搜索能力。"""
+
+    def __init__(self, settings: Settings, default_tools: ToolRegistry) -> None:
+        self._settings = settings
+        self._default_tools = default_tools
+
+    async def search(
+        self, *, query: str = "", include_builtin_tools: bool = True
+    ) -> dict[str, Any]:
+        catalog = get_extension_catalog(self._settings)
+        q = query.strip().lower()
+
+        def _hit(*fields: str) -> bool:
+            if not q:
+                return True
+            return any(q in field.lower() for field in fields if field)
+
+        skills_out: list[dict[str, Any]] = []
+        seen_skills: set[str] = set()
+        for skill in catalog.skills:
+            if _hit(skill.id, skill.name, skill.description, " ".join(skill.tags)):
+                seen_skills.add(skill.id)
+                skills_out.append(
+                    {
+                        "id": skill.id,
+                        "name": skill.name,
+                        "description": skill.description,
+                        "tags": skill.tags,
+                        "source": skill.source,
+                    }
+                )
+        for plugin in catalog.plugins:
+            for skill in plugin.skills:
+                if skill.id in seen_skills:
+                    continue
+                if _hit(skill.id, skill.name, skill.description, " ".join(skill.tags), plugin.name):
+                    seen_skills.add(skill.id)
+                    skills_out.append(
+                        {
+                            "id": skill.id,
+                            "name": skill.name,
+                            "description": skill.description,
+                            "tags": skill.tags,
+                            "source": "plugin",
+                            "plugin_id": plugin.id,
+                        }
+                    )
+
+        plugins_out = [
+            {
+                "id": p.id,
+                "name": p.name,
+                "version": p.version,
+                "description": p.description,
+                "skills_count": len(p.skills),
+                "mcp_count": len(p.mcp_servers),
+            }
+            for p in catalog.plugins
+            if _hit(p.id, p.name, p.description)
+        ]
+        mcp_out = [
+            {
+                "id": m.id,
+                "name": m.name,
+                "transport": m.transport,
+            }
+            for m in catalog.mcp_servers
+            if _hit(m.id, m.name, m.transport)
+        ]
+        builtin_out = (
+            [
+                {"name": t.name, "description": t.description}
+                for t in self._default_tools.all_tools()
+                if _hit(t.name, t.description)
+            ]
+            if include_builtin_tools
+            else []
+        )
+        return {
+            "query": query,
+            "skills": skills_out,
+            "plugins": plugins_out,
+            "mcp_servers": mcp_out,
+            "builtin_tools": builtin_out,
+        }
+
+
 class AIRunWorker:
     def __init__(
         self,
@@ -389,8 +477,12 @@ class AIRunWorker:
             stored.get("extensions"),
             get_extension_catalog(self._settings),
         )
-        if resolved_ext.prompt_appendix:
-            raw_messages = _merge_system_prompt(raw_messages, resolved_ext.prompt_appendix)
+        slash_tools, slash_prompt = _detect_slash_command_boost(raw_messages)
+        combined_appendix = "\n\n".join(
+            part for part in (resolved_ext.prompt_appendix, slash_prompt) if part
+        )
+        if combined_appendix:
+            raw_messages = _merge_system_prompt(raw_messages, combined_appendix)
 
         api_key = (
             self._secrets.decrypt_text(state.api_key_ciphertext)
@@ -406,6 +498,8 @@ class AIRunWorker:
         tool_names = [str(name) for name in stored.get("tools") or []]
         if resolved_ext.extra_builtin_tools:
             tool_names = [*tool_names, *resolved_ext.extra_builtin_tools]
+        if slash_tools:
+            tool_names = [*tool_names, *slash_tools]
         registry = self._registry_for_tools(tool_names)
 
         if resolved_ext.mcp_servers:
@@ -616,6 +710,7 @@ class AIRunWorker:
             bot_id=state.bot_id,
             conversation=conversation,
             todos=todos,
+            skills=_WorkerSkillCatalogReader(self._settings, self._tools),
         )
 
     async def _schedule_retry(
@@ -945,6 +1040,56 @@ class AIRunWorker:
         await get_event_bus().publish(event)
         if self._event_relay is not None:
             await self._event_relay.publish(event)
+
+
+def _detect_slash_command_boost(raw_messages: list[Any]) -> tuple[list[str], str]:
+    """根据最后一条用户消息中的 `/` 工具指令，自动挂载对应内置工具与执行指引。"""
+    last_user_text = ""
+    for item in reversed(raw_messages):
+        if isinstance(item, dict) and item.get("role") == "user":
+            last_user_text = str(item.get("content") or "")
+            break
+    if not last_user_text:
+        return [], ""
+
+    # 兼容群聊前缀 `[发言人]: /summarize ...`
+    text = last_user_text.strip()
+    if text.startswith("[") and "]: " in text:
+        text = text.split("]: ", 1)[1].strip()
+    if not text.startswith("/"):
+        return [], ""
+
+    cmd = text[1:].strip().split(None, 1)[0].lower() if text[1:].strip() else ""
+    if cmd in {"summarize", "summary", "总结", "总结上文"}:
+        return (
+            ["summarize_conversation", "get_conversation_history"],
+            "## 当前 `/` 工具指令：总结上文\n"
+            "请调用 `summarize_conversation` 工具拉取当前群聊中所有人的近期发言（默认 50 条），"
+            "覆盖群内每一位发言者的核心观点，按「核心议题与结论」「各成员发言要点」「待办与后续行动」输出总结。",
+        )
+    if cmd in {"find-skills", "find_skills", "skills", "技能"}:
+        return (
+            ["find_skills"],
+            "## 当前 `/` 工具指令：find-skills\n"
+            "请调用 `find_skills` 工具查询当前可用的 Skills、Plugins、MCP 服务与内置工具，"
+            "按分类简洁呈现给用户。",
+        )
+    if cmd in {"todos", "todo", "待办"}:
+        return (
+            ["get_pending_todos", "create_todo", "complete_todo", "get_conversation_history"],
+            "## 当前 `/` 工具指令：待办管理\n请优先调用待办工具查看/创建/完成当前会话的待办事项。",
+        )
+    if cmd in {"history", "历史", "回顾"}:
+        return (
+            ["get_conversation_history"],
+            "## 当前 `/` 工具指令：历史记录\n"
+            "请调用 `get_conversation_history` 查看近期聊天记录并回答。",
+        )
+    if cmd in {"time", "时间"}:
+        return ["get_current_time"], ""
+    if cmd in {"calc", "计算"}:
+        return ["calculator"], ""
+    return [], ""
 
 
 def _merge_system_prompt(raw_messages: list[Any], appendix: str) -> list[Any]:

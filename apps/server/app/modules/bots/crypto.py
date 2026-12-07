@@ -30,8 +30,9 @@ from app.core.e2ee import E2eeError, EncryptRecipient, encrypt_message, parse_pu
 from app.core.errors import ForbiddenError, NotFoundError
 from app.modules.ai import AIRunMessage, BotContextItem
 from app.modules.bots.key_service import BotKeyError
+from app.modules.bots.repository import BotRepository
 from app.modules.bots.service import BotService
-from app.modules.conversations import ConversationService
+from app.modules.conversations import ConversationRepository, ConversationService
 from app.modules.messages import CipherEnvelope
 from app.modules.users import UserService
 
@@ -59,13 +60,39 @@ class BotCryptoAdapter:
         messages: list[AIRunMessage] = []
         async with session_scope() as session:
             service = BotService(session, self._settings)
+            conversation = await ConversationRepository(session).get(conversation_id)
+            is_group = conversation is not None and conversation.type == "group"
+            user_service = UserService(session)
+            bot_repo = BotRepository(session)
+            speaker_cache: dict[tuple[str, uuid.UUID], str] = {}
+
+            async def _speaker_name(sender_type: str, sender_id: uuid.UUID) -> str:
+                key = (sender_type, sender_id)
+                if key in speaker_cache:
+                    return speaker_cache[key]
+                label = "群成员"
+                if sender_type == "bot":
+                    bot_obj = await bot_repo.get_active_bot(sender_id)
+                    label = bot_obj.name if bot_obj is not None else "Bot"
+                else:
+                    user_obj = await user_service.find_by_id(sender_id)
+                    if user_obj is not None:
+                        label = (user_obj.display_name or user_obj.username).strip() or "群成员"
+                speaker_cache[key] = label
+                return label
+
             for item in items:
                 try:
                     plaintext = await service.decrypt_message_for_bot(bot_id, item.message_id)
                 except _DECRYPT_SKIP_ERRORS:
                     continue  # 该 Bot 无权读取（未加密给它 / 已撤回 / 密钥不可用）
                 role = "assistant" if item.sender_type == "bot" else "user"
-                messages.append(AIRunMessage(role=role, content=plaintext))
+                content = plaintext
+                # 群聊中标注每位发言人名称，确保总结上文时覆盖群内所有人的发言
+                if is_group and role == "user":
+                    speaker = await _speaker_name(item.sender_type, item.sender_id)
+                    content = f"[{speaker}]: {plaintext}"
+                messages.append(AIRunMessage(role=role, content=content))
         if not messages:
             return None
         return messages
