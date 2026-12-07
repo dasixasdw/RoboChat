@@ -2,7 +2,13 @@ import { useEffect, useState } from 'react';
 
 import { formatDateTime } from '@robochat/shared';
 
-import { downloadAndDecryptChatFile, formatFileSize } from '../../files/chatFile';
+import {
+  bytesToImageDataUrl,
+  cacheImageDataUrl,
+  downloadAndDecryptChatFile,
+  formatFileSize,
+  getCachedImageDataUrl,
+} from '../../files/chatFile';
 import { safeImageMimeForBytes } from '../../files/image';
 import { isWithinRecallWindow } from './recallWindow';
 import { BotBadge, SenderAvatar } from './SenderAvatar';
@@ -31,15 +37,32 @@ function ImageBubble({
   meta: ChatImageMeta;
   onSave?: () => void;
 }) {
-  const [url, setUrl] = useState<string | null>(null);
+  const [url, setUrl] = useState<string | null>(() =>
+    getCachedImageDataUrl(meta.fileId, meta.sha256),
+  );
   const [error, setError] = useState(false);
   const [preview, setPreview] = useState(false);
   const [retryTick, setRetryTick] = useState(0);
 
+  const { fileId, keyB64, ivB64, sha256, name } = meta;
+
   useEffect(() => {
-    let objectUrl: string | null = null;
     let cancelled = false;
-    void downloadAndDecryptChatFile(meta)
+    const cached = retryTick === 0 ? getCachedImageDataUrl(fileId, sha256) : null;
+    if (cached !== null) {
+      setUrl(cached);
+      setError(false);
+      return;
+    }
+    void downloadAndDecryptChatFile({
+      fileId,
+      name,
+      size: meta.size,
+      mime: meta.mime,
+      keyB64,
+      ivB64,
+      sha256,
+    })
       .then((bytes) => {
         if (cancelled) return;
         const safeMime = safeImageMimeForBytes(bytes);
@@ -47,8 +70,9 @@ function ImageBubble({
           setError(true);
           return;
         }
-        objectUrl = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: safeMime }));
-        setUrl(objectUrl);
+        const dataUrl = bytesToImageDataUrl(bytes, safeMime);
+        cacheImageDataUrl(fileId, sha256, dataUrl);
+        setUrl(dataUrl);
         setError(false);
       })
       .catch(() => {
@@ -56,9 +80,8 @@ function ImageBubble({
       });
     return () => {
       cancelled = true;
-      if (objectUrl !== null) URL.revokeObjectURL(objectUrl);
     };
-  }, [meta, retryTick]);
+  }, [fileId, keyB64, ivB64, sha256, name, meta.size, meta.mime, retryTick]);
 
   if (error) {
     return (
@@ -87,7 +110,7 @@ function ImageBubble({
           <img
             src={url}
             alt={meta.name}
-            loading="lazy"
+            onError={() => setError(true)}
             className="max-h-64 max-w-[16rem] rounded-lg object-contain"
           />
         </button>

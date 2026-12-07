@@ -2,10 +2,18 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  bytesToImageDataUrl,
+  cacheImageDataUrl,
+  clearImagePreviewCache,
+} from '../../files/chatFile';
 import { MessageBubble } from './MessageBubble';
 import type { ChatMessage } from './types';
 
-afterEach(cleanup);
+afterEach(() => {
+  clearImagePreviewCache();
+  cleanup();
+});
 
 function msg(partial: Partial<ChatMessage>): ChatMessage {
   return {
@@ -222,5 +230,47 @@ describe('MessageBubble 已读回执', () => {
   it('未读时不显示「已读」', () => {
     render(<MessageBubble message={msg({})} isMine readByPeer={false} />);
     expect(screen.queryByText('已读')).toBeNull();
+  });
+});
+
+describe('MessageBubble 图片渲染（Data URL，规避 WebView2 blob 裂图）', () => {
+  const webpBytes = new Uint8Array([
+    0x52, 0x49, 0x46, 0x46, 0x1a, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
+  ]);
+  const imageMsg: ChatMessage = {
+    id: 'm-img',
+    client_msg_id: 'c-img',
+    seq: 8,
+    sender_id: 'me',
+    send_state: 'sent',
+    content: 'OIP-C.webp',
+    created_at: '2026-12-07T14:04:57Z',
+    kind: 'image',
+    image: {
+      fileId: 'img-file-1',
+      name: 'OIP-C.webp',
+      size: 12,
+      mime: 'image/webp',
+      keyB64: 'a2V5',
+      ivB64: 'aXY=',
+      sha256: 'deadbeef',
+      width: 474,
+      height: 434,
+      format: 'webp',
+    },
+  };
+
+  it('通过 data: URL 直接渲染图片且不使用 blob: 协议，解码错误时显示重试按钮', () => {
+    const dataUrl = bytesToImageDataUrl(webpBytes, 'image/webp');
+    cacheImageDataUrl('img-file-1', 'deadbeef', dataUrl);
+
+    render(<MessageBubble message={imageMsg} isMine />);
+
+    const img = screen.getByAltText('OIP-C.webp') as HTMLImageElement;
+    expect(img.src.startsWith('data:image/webp;base64,')).toBe(true);
+    expect(img.src.startsWith('blob:')).toBe(false);
+
+    fireEvent.error(img);
+    expect(screen.getByText('图片加载失败，点击重试')).toBeTruthy();
   });
 });

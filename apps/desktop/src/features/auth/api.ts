@@ -51,16 +51,19 @@ export async function logout(): Promise<void> {
       { stopAppSessionRuntime },
       { resetE2ee },
       { resetFileKeyring },
+      { clearImagePreviewCache },
       { clearQueryCache },
     ] = await Promise.all([
       import('../chat/connection/appSessionRuntime'),
       import('../e2ee/e2eeManager'),
       import('../files/keyring'),
+      import('../files/chatFile'),
       import('../../app/queryClient'),
     ]);
     stopAppSessionRuntime();
     resetE2ee();
     resetFileKeyring();
+    clearImagePreviewCache();
     clearQueryCache();
     // 隐私要求：登出后必须确认安全存储里的会话已删除，不能只改内存
     await flushAuthPersistence();

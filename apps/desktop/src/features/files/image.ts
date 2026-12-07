@@ -1,3 +1,5 @@
+import { bytesToBase64 } from '@robochat/crypto';
+
 /**
  * 图片文件本地校验：格式白名单、文件头（magic bytes）、大小与尺寸。
  *
@@ -218,19 +220,16 @@ export async function readImageDimensions(
     }
   }
 
-  const url = URL.createObjectURL(file);
-  try {
-    const image = new Image();
-    await new Promise<void>((resolve, reject) => {
-      image.onload = () => resolve();
-      image.onerror = () => reject(new Error('无法解析图片尺寸'));
-      image.src = url;
-    });
-    if (image.naturalWidth <= 0 || image.naturalHeight <= 0) {
-      throw new Error('无法解析图片尺寸');
-    }
-    return { width: image.naturalWidth, height: image.naturalHeight };
-  } finally {
-    URL.revokeObjectURL(url);
+  const mime = file.type || safeImageMimeForBytes(raw) || 'image/png';
+  const dataUrl = `data:${mime};base64,${bytesToBase64(raw)}`;
+  const image = new Image();
+  await new Promise<void>((resolve, reject) => {
+    image.onload = () => resolve();
+    image.onerror = () => reject(new Error('无法解析图片尺寸'));
+    image.src = dataUrl;
+  });
+  if (image.naturalWidth <= 0 || image.naturalHeight <= 0) {
+    throw new Error('无法解析图片尺寸');
   }
+  return { width: image.naturalWidth, height: image.naturalHeight };
 }

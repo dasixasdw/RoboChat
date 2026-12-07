@@ -10,6 +10,7 @@ import type {
 
 import { apiClient } from '../../auth/api';
 import { useAuthStore } from '../../auth/store';
+import { clearImagePreviewCache } from '../../files/chatFile';
 import { getPlatform } from '../../../shared/platform';
 import { usePresenceStore } from '../presence/presenceStore';
 import { createSyncTransport, createUserScopedCache, toKeyValueStorage } from '../sync/adapters';
@@ -42,6 +43,7 @@ export function getAppSyncEngine(userId: string): SyncEngine {
     unsubscribePresenceEvents?.();
     unsubscribePresenceEvents = null;
     usePresenceStore.getState().reset();
+    clearImagePreviewCache();
     pendingFileLinks.clear();
     latestSnapshot = null;
   }
@@ -159,6 +161,7 @@ export function stopAppSessionRuntime(): void {
   unsubscribePresenceEvents?.();
   unsubscribePresenceEvents = null;
   usePresenceStore.getState().reset();
+  clearImagePreviewCache();
   engineOwnerId = null;
   sharedEngine = null;
   latestSnapshot = null;

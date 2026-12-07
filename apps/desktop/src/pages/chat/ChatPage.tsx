@@ -80,7 +80,10 @@ import {
 } from '../../features/e2ee/messageEncryption';
 import { getE2eeClient, useE2eeStore } from '../../features/e2ee/e2eeManager';
 import {
+  bytesToImageDataUrl,
+  cacheImageDataUrl,
   downloadAndDecryptChatFile,
+  getCachedImageDataUrl,
   parseImagePayload,
   parseFilePayload,
   payloadToImageMeta,
@@ -422,24 +425,30 @@ function Sidebar({
 }
 
 function StickerThumb({ meta }: { meta: ChatImageMeta | null | undefined }) {
-  const [url, setUrl] = useState<string | null>(null);
+  const [url, setUrl] = useState<string | null>(() =>
+    meta != null ? getCachedImageDataUrl(meta.fileId, meta.sha256) : null,
+  );
 
   useEffect(() => {
     if (meta === null || meta === undefined) return;
-    let objectUrl: string | null = null;
+    const cached = getCachedImageDataUrl(meta.fileId, meta.sha256);
+    if (cached !== null) {
+      setUrl(cached);
+      return;
+    }
     let cancelled = false;
     void downloadAndDecryptChatFile(meta)
       .then((bytes) => {
         if (cancelled) return;
         const safeMime = safeImageMimeForBytes(bytes);
         if (safeMime === null) return;
-        objectUrl = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: safeMime }));
-        setUrl(objectUrl);
+        const dataUrl = bytesToImageDataUrl(bytes, safeMime);
+        cacheImageDataUrl(meta.fileId, meta.sha256, dataUrl);
+        setUrl(dataUrl);
       })
       .catch(() => undefined);
     return () => {
       cancelled = true;
-      if (objectUrl !== null) URL.revokeObjectURL(objectUrl);
     };
   }, [meta]);
 

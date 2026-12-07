@@ -28,6 +28,53 @@ export const FILE_PAYLOAD_TAG = 'botchat.file.v1';
 export const IMAGE_PAYLOAD_TAG = 'botchat.image.v1';
 export const STICKER_PAYLOAD_TAG = 'botchat.sticker.v1';
 
+const MAX_IMAGE_PREVIEW_CACHE = 80;
+const imagePreviewCache = new Map<string, string>();
+
+function previewCacheKey(fileId: string, sha256?: string | null): string {
+  return `${fileId}:${sha256 ?? ''}`;
+}
+
+/** 将解密后的安全位图字节转为内联 Data URL，规避 Tauri v2 Windows WebView2 下 `blob:` 图片加载失败与提前 revoke 问题。 */
+export function bytesToImageDataUrl(bytes: Uint8Array, mime: string): string {
+  return `data:${mime};base64,${bytesToBase64(bytes)}`;
+}
+
+/** 读取已解码图片的进程内预览缓存（命中时零网络往返、零闪烁）。 */
+export function getCachedImageDataUrl(fileId: string, sha256?: string | null): string | null {
+  if (!fileId) return null;
+  const key = previewCacheKey(fileId, sha256);
+  const hit = imagePreviewCache.get(key) ?? null;
+  if (hit !== null) {
+    // LRU 刷新
+    imagePreviewCache.delete(key);
+    imagePreviewCache.set(key, hit);
+  }
+  return hit;
+}
+
+/** 写入图片 Data URL 内存缓存（有上限，登出时由 clearImagePreviewCache 清空）。 */
+export function cacheImageDataUrl(
+  fileId: string,
+  sha256: string | null | undefined,
+  dataUrl: string,
+): void {
+  if (!fileId || !dataUrl) return;
+  const key = previewCacheKey(fileId, sha256);
+  if (imagePreviewCache.has(key)) imagePreviewCache.delete(key);
+  imagePreviewCache.set(key, dataUrl);
+  while (imagePreviewCache.size > MAX_IMAGE_PREVIEW_CACHE) {
+    const oldest = imagePreviewCache.keys().next().value;
+    if (oldest === undefined) break;
+    imagePreviewCache.delete(oldest);
+  }
+}
+
+/** 退出登录 / 切换账号时清空解密后的图片预览缓存。 */
+export function clearImagePreviewCache(): void {
+  imagePreviewCache.clear();
+}
+
 export interface ChatFilePayload {
   /** 载荷类型标记（区分普通文本消息）。 */
   t: typeof FILE_PAYLOAD_TAG;
@@ -241,6 +288,12 @@ export async function uploadEncryptedImageForChat(
     height,
     format: validated.format,
   };
+  // 发送端立即写入内存预览缓存：发送成功后 0ms 直接展示原图，无需再往返下载
+  cacheImageDataUrl(
+    uploaded.file.id,
+    encrypted.sha256,
+    bytesToImageDataUrl(plaintext, validated.mime),
+  );
   return { envelopeText: JSON.stringify(payload), payload, cached: uploaded.cached };
 }
 
