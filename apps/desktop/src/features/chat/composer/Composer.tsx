@@ -3,6 +3,7 @@ import {
   useRef,
   useState,
   type ChangeEvent,
+  type ClipboardEvent,
   type DragEvent,
   type KeyboardEvent,
   type MouseEvent,
@@ -10,6 +11,7 @@ import {
 
 import { Button } from '@robochat/ui';
 
+import { extractFilesFromDataTransfer, hasFileTransfer } from '../../files/transferInput';
 import { parseMentions, type ParsedMention } from './mentionParser';
 import { COMPOSER_MIN_HEIGHT, resizeHeightFromDrag } from './resize';
 
@@ -50,6 +52,7 @@ export function Composer({
   const [height, setHeight] = useState(COMPOSER_MIN_HEIGHT);
   const [resizing, setResizing] = useState(false);
   const dragStartRef = useRef({ startY: 0, startHeight: COMPOSER_MIN_HEIGHT });
+  const dragDepthRef = useRef(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const canSend = !disabled && value.trim().length > 0;
@@ -108,28 +111,56 @@ export function Composer({
     if (files.length > 0) onFiles?.(files);
   }
 
+  function handleDragEnter(event: DragEvent<HTMLDivElement>) {
+    if (disabled || onFiles === undefined) return;
+    if (!hasFileTransfer(event.dataTransfer)) return;
+    event.preventDefault();
+    dragDepthRef.current += 1;
+    setDragging(true);
+  }
+
   function handleDragOver(event: DragEvent<HTMLDivElement>) {
     if (disabled || onFiles === undefined) return;
-    if (Array.from(event.dataTransfer.types).includes('Files')) {
+    if (hasFileTransfer(event.dataTransfer)) {
       event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
       setDragging(true);
     }
   }
 
-  function handleDragLeave() {
-    setDragging(false);
+  function handleDragLeave(event: DragEvent<HTMLDivElement>) {
+    if (disabled || onFiles === undefined) return;
+    if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) {
+      return;
+    }
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setDragging(false);
+    }
   }
 
   function handleDrop(event: DragEvent<HTMLDivElement>) {
     if (disabled || onFiles === undefined) return;
     event.preventDefault();
+    event.stopPropagation();
+    dragDepthRef.current = 0;
     setDragging(false);
-    const files = Array.from(event.dataTransfer.files ?? []);
+    const files = extractFilesFromDataTransfer(event.dataTransfer);
     if (files.length > 0) onFiles(files);
+  }
+
+  function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    if (disabled || onFiles === undefined) return;
+    const files = extractFilesFromDataTransfer(event.clipboardData);
+    if (files.length === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onFiles(files);
   }
 
   return (
     <div
+      onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
@@ -180,6 +211,7 @@ export function Composer({
             value={value}
             onChange={handleChange}
             onKeyDown={handleKeyDown}
+            onPaste={handlePaste}
             onCompositionStart={() => setComposing(true)}
             onCompositionEnd={() => setComposing(false)}
             disabled={disabled}
@@ -194,6 +226,12 @@ export function Composer({
               <span className="rc-kbd">Enter</span> 发送
               <span className="text-slate-600">·</span>
               <span className="rc-kbd">Shift+Enter</span> 换行
+              {onFiles !== undefined ? (
+                <span className="hidden items-center gap-1.5 md:inline-flex">
+                  <span className="text-slate-600">·</span>
+                  <span>支持拖入或粘贴图片 / 文件</span>
+                </span>
+              ) : null}
             </span>
             {maxLength !== undefined ? (
               <span

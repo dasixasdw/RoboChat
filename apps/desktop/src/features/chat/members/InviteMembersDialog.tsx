@@ -117,7 +117,7 @@ export function InviteMembersDialog({
           <input
             value={query}
             onChange={(event) => handleQueryChange(event.target.value)}
-            placeholder="输入用户名搜索"
+            placeholder="输入用户名或昵称搜索"
             aria-label="搜索用户"
             className="w-full rounded-lg border border-slate-700 bg-slate-950/60 px-3 py-2 text-sm text-slate-100 outline-none transition focus:border-indigo-400"
           />

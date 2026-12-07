@@ -3,7 +3,7 @@ import type { SyncEngine, SyncMessage } from '@robochat/client-core';
 import type { MessageCompletedData, MessageDeltaData, MessageFailedData } from '@robochat/ws-protocol';
 import { createClientId } from '@robochat/shared';
 import { Button } from '@robochat/ui';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { apiClient, fetchMe } from '../../features/auth/api';
@@ -90,6 +90,14 @@ import {
   uploadStickerForChat,
 } from '../../features/files/chatFile';
 import { extensionToFormat } from '../../features/files/image';
+import {
+  extractFilesFromDataTransfer,
+  hasFileTransfer,
+  isEditableElement,
+  isSupportedChatImage,
+  mimeToImageFormat,
+  normalizeTransferFile,
+} from '../../features/files/transferInput';
 import {
   deleteSticker,
   listStickers,
@@ -284,6 +292,9 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
   const [stickers, setStickers] = useState<StickerOut[]>([]);
   const [stickerMeta, setStickerMeta] = useState<Record<string, ChatImageMeta>>({});
   const [stickerNotice, setStickerNotice] = useState<string | null>(null);
+  const [chatDragging, setChatDragging] = useState(false);
+  const chatDragDepthRef = useRef(0);
+  const handleSendFilesRef = useRef<(files: File[]) => void>(() => undefined);
   const runtimeStatus = useRuntimeStore((state) => state.status);
   const runtimeRttMs = useRuntimeStore((state) => state.rttMs);
   const e2eeStatus = useE2eeStore((state) => state.status);
@@ -784,9 +795,14 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
     if (user === null || selectedConversationId === null) return;
     const conversationId = selectedConversationId;
     const userId = user.id;
-    for (const file of files) {
+    const now = new Date();
+    for (let index = 0; index < files.length; index += 1) {
+      const rawFile = files[index];
+      if (rawFile === undefined) continue;
+      const file = normalizeTransferFile(rawFile, index, now);
       const clientMsgId = createClientId();
-      const isImage = file.type.startsWith('image/') || extensionToFormat(file.name) !== null;
+      const isImage = isSupportedChatImage(file);
+      const imageFormat = extensionToFormat(file.name) ?? mimeToImageFormat(file.type) ?? 'png';
       const imageMeta: ChatImageMeta | null = isImage
         ? {
             fileId: '',
@@ -797,7 +813,7 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
             ivB64: '',
             width: 0,
             height: 0,
-            format: extensionToFormat(file.name) ?? 'jpg',
+            format: imageFormat,
           }
         : null;
       const optimistic: ChatMessage = {
@@ -826,6 +842,87 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
       if (isImage) startImageSend(file, conversationId, clientMsgId);
       else startFileSend(file, conversationId, clientMsgId);
     }
+  }
+
+  handleSendFilesRef.current = handleSendFiles;
+
+  // 整窗文件/图片粘贴（Ctrl+V）与拖拽兜底：
+  // 1) 在当前会话窗口任意非输入区按 Ctrl+V 直接发送剪贴板图片或文件；
+  // 2) 防止误把文件拖到聊天框外时触发浏览器/WebView 默认跳转打开文件；
+  // 3) 释放拖拽后统一清理遮罩，避免在子组件（如 Composer）内松手后遮罩残留。
+  useEffect(() => {
+    const hasModal = showNewConversation || memberDialog !== null || botDialog !== null;
+
+    const handleWindowPaste = (event: ClipboardEvent) => {
+      if (event.defaultPrevented || hasModal || selectedConversationId === null) return;
+      if (isEditableElement(event.target)) return;
+      const files = extractFilesFromDataTransfer(event.clipboardData);
+      if (files.length === 0) return;
+      event.preventDefault();
+      handleSendFilesRef.current(files);
+    };
+
+    const handleWindowDragOver = (event: globalThis.DragEvent) => {
+      if (hasFileTransfer(event.dataTransfer)) {
+        event.preventDefault();
+      }
+    };
+
+    const handleWindowDropOrEnd = (event: globalThis.DragEvent) => {
+      if (event.type === 'drop' && hasFileTransfer(event.dataTransfer)) {
+        event.preventDefault();
+      }
+      chatDragDepthRef.current = 0;
+      setChatDragging(false);
+    };
+
+    window.addEventListener('paste', handleWindowPaste);
+    window.addEventListener('dragover', handleWindowDragOver);
+    window.addEventListener('drop', handleWindowDropOrEnd);
+    window.addEventListener('dragend', handleWindowDropOrEnd);
+    return () => {
+      window.removeEventListener('paste', handleWindowPaste);
+      window.removeEventListener('dragover', handleWindowDragOver);
+      window.removeEventListener('drop', handleWindowDropOrEnd);
+      window.removeEventListener('dragend', handleWindowDropOrEnd);
+    };
+  }, [selectedConversationId, showNewConversation, memberDialog, botDialog]);
+
+  function handleChatDragEnter(event: DragEvent<HTMLElement>) {
+    if (selectedConversationId === null) return;
+    if (!hasFileTransfer(event.dataTransfer)) return;
+    event.preventDefault();
+    chatDragDepthRef.current += 1;
+    setChatDragging(true);
+  }
+
+  function handleChatDragOver(event: DragEvent<HTMLElement>) {
+    if (selectedConversationId === null) return;
+    if (!hasFileTransfer(event.dataTransfer)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    setChatDragging(true);
+  }
+
+  function handleChatDragLeave(event: DragEvent<HTMLElement>) {
+    if (selectedConversationId === null) return;
+    if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) {
+      return;
+    }
+    chatDragDepthRef.current = Math.max(0, chatDragDepthRef.current - 1);
+    if (chatDragDepthRef.current === 0) {
+      setChatDragging(false);
+    }
+  }
+
+  function handleChatDrop(event: DragEvent<HTMLElement>) {
+    chatDragDepthRef.current = 0;
+    setChatDragging(false);
+    if (selectedConversationId === null) return;
+    if (!hasFileTransfer(event.dataTransfer)) return;
+    event.preventDefault();
+    const files = extractFilesFromDataTransfer(event.dataTransfer);
+    if (files.length > 0) handleSendFiles(files);
   }
 
   async function handleDownloadFile(message: ChatMessage) {
@@ -1322,7 +1419,29 @@ export function ChatPage({ connectionStatus }: ChatPageProps = {}) {
         onRetryConversations={handleRetryConversations}
         onNewConversation={() => setShowNewConversation(true)}
       />
-      <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-transparent">
+      <main
+        onDragEnter={handleChatDragEnter}
+        onDragOver={handleChatDragOver}
+        onDragLeave={handleChatDragLeave}
+        onDrop={handleChatDrop}
+        className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-transparent"
+      >
+        {chatDragging && activeConversation !== null ? (
+          <div
+            data-testid="chat-drop-overlay"
+            className="pointer-events-none absolute inset-3 z-40 flex flex-col items-center justify-center rounded-3xl border-2 border-dashed border-sky-400/80 bg-slate-950/75 p-8 text-center shadow-[0_0_48px_-12px_rgba(56,189,248,0.6)] backdrop-blur-md"
+          >
+            <span className="grid size-14 place-items-center rounded-2xl border border-sky-400/40 bg-sky-500/15 text-2xl text-sky-200">
+              📎
+            </span>
+            <p className="mt-4 text-base font-semibold text-slate-100">
+              松开即可加密发送图片或文件
+            </p>
+            <p className="mt-1 text-xs text-slate-400">
+              支持 JPG / PNG / GIF / WebP 图片与任意格式文件（端到端加密传输）
+            </p>
+          </div>
+        ) : null}
         <header className="rc-topbar relative z-20 flex h-[4.5rem] shrink-0 items-center justify-between gap-4 px-6">
           <div className="min-w-0">
             {activeConversation !== null ? (

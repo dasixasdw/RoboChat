@@ -4,10 +4,15 @@ from __future__ import annotations
 
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.users.models import User
+
+
+def _escape_like(value: str) -> str:
+    """转义 SQL LIKE/ILIKE 通配符（\\、%、_），防止通配符枚举或误匹配。"""
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 class UserRepository:
@@ -30,11 +35,20 @@ class UserRepository:
     async def search_by_username(
         self, query: str, *, limit: int, exclude_id: uuid.UUID | None = None
     ) -> list[User]:
-        """按用户名模糊搜索（仅 active 用户）；UI 新建会话/联系人搜索用。"""
+        """按用户名或昵称模糊搜索（仅 active 用户，自动转义 %/_ 通配符）。"""
+        escaped = _escape_like(query)
+        if not escaped:
+            return []
+        pattern = f"%{escaped}%"
         statement = select(User).where(User.status == "active")
         if exclude_id is not None:
             statement = statement.where(User.id != exclude_id)
-        statement = statement.where(User.username.ilike(f"%{query}%")).order_by(User.username)
+        statement = statement.where(
+            or_(
+                User.username.ilike(pattern, escape="\\"),
+                User.display_name.ilike(pattern, escape="\\"),
+            )
+        ).order_by(User.username)
         result = await self._session.execute(statement.limit(limit))
         return list(result.scalars().all())
 

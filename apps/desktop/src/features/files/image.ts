@@ -60,34 +60,45 @@ export function safeImageMimeForBytes(bytes: Uint8Array): string | null {
 export interface ValidatedImage {
   format: ImageFormat;
   mime: string;
+  /** 已按真实文件头格式对齐扩展名后的文件名（确保与服务端校验和本地保存一致）。 */
+  filename: string;
 }
 
-/** 校验大小、扩展名、MIME 与文件头；失败抛带中文提示的 Error。 */
+/** 将文件名扩展名对齐到真实图片格式（保留原主文件名；无扩展名时自动追加）。 */
+export function alignImageFilename(filename: string, format: ImageFormat): string {
+  const trimmed = filename.trim();
+  const base = trimmed.length > 0 ? trimmed : 'image';
+  const extFormat = extensionToFormat(base);
+  if (extFormat !== null && MIME_BY_FORMAT[extFormat] === MIME_BY_FORMAT[format]) {
+    return base;
+  }
+  const dotIdx = base.lastIndexOf('.');
+  const stem = dotIdx > 0 ? base.slice(0, dotIdx) : base;
+  return `${stem}.${format}`;
+}
+
+/**
+ * 校验图片大小与真实文件头（magic bytes）：
+ * - 以真实二进制文件头为唯一权威来源，防止伪装成图片的恶意文件；
+ * - 兼容微信/网页/截图工具常见的「扩展名或 MIME 与实际编码不一致」（如 WebP/PNG 存成 .jpg），
+ *   自动将格式、MIME 与上传文件名扩展名对齐到真实文件头格式，避免误报拒绝传输。
+ */
 export async function validateImageFile(file: File): Promise<ValidatedImage> {
   if (file.size > IMAGE_MAX_BYTES) {
     throw new Error(`图片超过 ${Math.floor(IMAGE_MAX_BYTES / 1024 / 1024)}MB 上限`);
   }
-  const extFormat = extensionToFormat(file.name);
-  if (extFormat === null) {
-    throw new Error('仅支持 JPG/PNG/GIF/WebP 图片');
-  }
   const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
   const sniffed = sniffFormat(head);
   if (sniffed === null) {
-    throw new Error('文件头不是受支持的图片格式');
+    throw new Error('仅支持 JPG/PNG/GIF/WebP 图片（文件头校验未通过）');
   }
-  if (MIME_BY_FORMAT[sniffed] !== MIME_BY_FORMAT[extFormat]) {
-    throw new Error('图片内容格式与扩展名不一致');
-  }
-  const mime = file.type.length > 0 ? file.type : MIME_BY_FORMAT[extFormat];
-  if (MIME_BY_FORMAT[extFormat] !== mime) {
-    throw new Error('图片 MIME 与扩展名不一致');
-  }
-  return { format: extFormat, mime };
+  const mime = MIME_BY_FORMAT[sniffed];
+  const filename = alignImageFilename(file.name, sniffed);
+  return { format: sniffed, mime, filename };
 }
 
 /** 解码图片取得像素尺寸（浏览器/WebView 环境）。 */
-export async function readImageDimensions(file: File): Promise<{ width: number; height: number }> {
+export async function readImageDimensions(file: Blob): Promise<{ width: number; height: number }> {
   const url = URL.createObjectURL(file);
   try {
     const image = new Image();

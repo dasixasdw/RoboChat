@@ -204,18 +204,18 @@ export async function uploadEncryptedFileForChat(
   return { envelopeText: JSON.stringify(payload), payload, cached: uploaded.cached };
 }
 
-/** 图片 → 本地校验 → 加密 → 上传；返回可放进消息信封的图片载荷 JSON。 */
+/** 图片 → 本地校验（自动按真实文件头对齐扩展名与 MIME）→ 加密 → 上传；返回可放进消息信封的图片载荷 JSON。 */
 export async function uploadEncryptedImageForChat(
   file: File,
   conversationId: string,
   deps: UploadFileDeps = { uploadFile: (input) => apiClient.uploadFile(input) },
 ): Promise<{ envelopeText: string; payload: ChatImagePayload; cached: boolean }> {
   const validated = await validateImageFile(file);
-  const { width, height } = await readImageDimensions(file);
   const plaintext = new Uint8Array(await file.arrayBuffer());
-  const encrypted = await encryptFile(plaintext, { name: file.name });
+  const { width, height } = await readImageDimensions(new Blob([plaintext], { type: validated.mime }));
+  const encrypted = await encryptFile(plaintext, { name: validated.filename });
   const uploaded = await deps.uploadFile({
-    filename: file.name,
+    filename: validated.filename,
     sha256: encrypted.sha256,
     contentType: validated.mime,
     data: encrypted.ciphertext,
@@ -228,7 +228,7 @@ export async function uploadEncryptedImageForChat(
   const payload: ChatImagePayload = {
     t: IMAGE_PAYLOAD_TAG,
     fileId: uploaded.file.id,
-    name: file.name,
+    name: validated.filename,
     size: plaintext.length,
     mime: validated.mime,
     k: bytesToBase64(encrypted.key),

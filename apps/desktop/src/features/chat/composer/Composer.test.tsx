@@ -122,6 +122,49 @@ describe('Composer：文件入口（M3-FILES-CHAT-6/7）', () => {
     render(<Composer value="" onChange={() => undefined} onSend={() => undefined} />);
     expect(screen.queryByTestId('composer-file-input')).toBeNull();
   });
+
+  it('直接粘贴截图或文件触发 onFiles 并规范化无名截图', () => {
+    const onFiles = vi.fn();
+    render(
+      <Composer value="" onChange={() => undefined} onSend={() => undefined} onFiles={onFiles} />,
+    );
+    const textarea = screen.getByRole('textbox');
+    const screenshot = new File([new Uint8Array([0x89, 0x50])], '', { type: 'image/png' });
+    const doc = new File(['hello'], 'notes.pdf', { type: 'application/pdf' });
+
+    fireEvent.paste(textarea, {
+      clipboardData: {
+        items: [
+          { kind: 'file', getAsFile: () => screenshot },
+          { kind: 'file', getAsFile: () => doc },
+        ],
+        files: [],
+      },
+    });
+
+    expect(onFiles).toHaveBeenCalledTimes(1);
+    const pasted = (onFiles.mock.calls[0] as unknown as [File[]])[0];
+    expect(pasted).toHaveLength(2);
+    expect(pasted[0]?.name).toMatch(/^pasted-image-\d{8}-\d{6}\.png$/);
+    expect(pasted[1]?.name).toBe('notes.pdf');
+  });
+
+  it('粘贴纯文本时不触发 onFiles', () => {
+    const onFiles = vi.fn();
+    render(
+      <Composer value="" onChange={() => undefined} onSend={() => undefined} onFiles={onFiles} />,
+    );
+    const textarea = screen.getByRole('textbox');
+
+    fireEvent.paste(textarea, {
+      clipboardData: {
+        items: [{ kind: 'string', getAsFile: () => null }],
+        files: [],
+      },
+    });
+
+    expect(onFiles).not.toHaveBeenCalled();
+  });
 });
 
 describe('Composer：提及/指令解析（M2-BOT）', () => {

@@ -64,12 +64,12 @@ async def update_public_key(
 @router.get(
     "/users/search",
     response_model=list[UserPublic],
-    summary="按用户名搜索用户（新建会话 / 联系人）",
+    summary="按用户名或昵称搜索用户（新建会话 / 联系人）",
 )
 async def search_users(
     user: CurrentUserDep,
     service: UserServiceDep,
-    q: Annotated[str, Query(min_length=1, max_length=32, description="用户名关键字")],
+    q: Annotated[str, Query(min_length=1, max_length=64, description="用户名或昵称关键字")],
     limit: Annotated[int, Query(ge=1, le=50, description="返回数量上限")] = 20,
 ) -> list[UserPublic]:
     return await service.search_public(query=q, limit=limit, exclude_id=user.id)

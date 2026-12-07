@@ -251,7 +251,7 @@ export function NewConversationDialog({
               <input
                 value={query}
                 onChange={handleQueryChange}
-                placeholder="输入用户名搜索"
+                placeholder="输入用户名或昵称搜索"
                 className="w-full rounded-lg border border-slate-700 bg-slate-950/60 px-3 py-2 text-sm text-slate-100 outline-none transition focus:border-indigo-400"
               />
             </label>

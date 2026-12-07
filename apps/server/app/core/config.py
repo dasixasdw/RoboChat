@@ -32,7 +32,7 @@ class Settings(BaseSettings):
 
     # --- 应用 ---
     app_name: str = "RoboChat"
-    app_version: str = "1.1.1"
+    app_version: str = "1.1.2"
     environment: Literal["dev", "test", "staging", "prod"] = "dev"
     debug: bool = False
     api_prefix: str = "/api/v1"

@@ -14,6 +14,11 @@ import {
 } from '../../features/files/api';
 import { isFileAddress } from '../../features/files/address';
 import { loadFileAddress, removeFileAddress, saveFileAddress } from '../../features/files/keyring';
+import {
+  extractFilesFromDataTransfer,
+  hasFileTransfer,
+  normalizeTransferFile,
+} from '../../features/files/transferInput';
 
 type UploadStatus = 'encrypting' | 'uploading' | 'done' | 'error';
 
@@ -45,6 +50,7 @@ export function FilesPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const pickerRef = useRef<HTMLInputElement>(null);
+  const dragDepthRef = useRef(0);
 
   const refresh = useCallback(async () => {
     const list = await apiClient.listFiles();
@@ -66,7 +72,11 @@ export function FilesPage() {
     async (files: File[]) => {
       setError(null);
       setNotice(null);
-      for (const file of files) {
+      const now = new Date();
+      for (let index = 0; index < files.length; index += 1) {
+        const rawFile = files[index];
+        if (rawFile === undefined) continue;
+        const file = normalizeTransferFile(rawFile, index, now);
         const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
         setTasks((previous) => [
           { id, name: file.name, size: file.size, status: 'encrypting' },
@@ -89,11 +99,49 @@ export function FilesPage() {
     [patchTask, refresh],
   );
 
+  // 支持直接在文件传输窗口 Ctrl+V 粘贴图片或文件上传
+  useEffect(() => {
+    const handlePaste = (event: ClipboardEvent) => {
+      const files = extractFilesFromDataTransfer(event.clipboardData);
+      if (files.length === 0) return;
+      event.preventDefault();
+      void enqueueFiles(files);
+    };
+    window.addEventListener('paste', handlePaste);
+    return () => {
+      window.removeEventListener('paste', handlePaste);
+    };
+  }, [enqueueFiles]);
+
+  const onDragEnter = useCallback((event: React.DragEvent<HTMLDivElement>) => {
+    if (!hasFileTransfer(event.dataTransfer)) return;
+    event.preventDefault();
+    dragDepthRef.current += 1;
+    setDragging(true);
+  }, []);
+
+  const onDragOver = useCallback((event: React.DragEvent<HTMLDivElement>) => {
+    if (!hasFileTransfer(event.dataTransfer)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    setDragging(true);
+  }, []);
+
+  const onDragLeave = useCallback((event: React.DragEvent<HTMLDivElement>) => {
+    if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) {
+      return;
+    }
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) setDragging(false);
+  }, []);
+
   const onDrop = useCallback(
     (event: React.DragEvent<HTMLDivElement>) => {
-      event.preventDefault();
+      dragDepthRef.current = 0;
       setDragging(false);
-      const files = Array.from(event.dataTransfer.files);
+      if (!hasFileTransfer(event.dataTransfer)) return;
+      event.preventDefault();
+      const files = extractFilesFromDataTransfer(event.dataTransfer);
       if (files.length > 0) void enqueueFiles(files);
     },
     [enqueueFiles],
@@ -213,7 +261,13 @@ export function FilesPage() {
   const addressReady = isFileAddress(addressInput);
 
   return (
-    <div className="rc-page flex h-full flex-col bg-transparent">
+    <div
+      onDragEnter={onDragEnter}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+      className="rc-page relative flex h-full flex-col bg-transparent"
+    >
       <header className="rc-topbar flex items-center justify-between px-6 py-4">
         <div className="flex items-center gap-3">
           <Link
@@ -272,12 +326,6 @@ export function FilesPage() {
                   pickerRef.current?.click();
                 }
               }}
-              onDragOver={(event) => {
-                event.preventDefault();
-                setDragging(true);
-              }}
-              onDragLeave={() => setDragging(false)}
-              onDrop={onDrop}
               className={`mt-4 flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-dashed px-4 py-10 text-center transition ${
                 dragging
                   ? 'border-sky-400/80 bg-sky-500/12 text-sky-200'
@@ -286,7 +334,7 @@ export function FilesPage() {
             >
               <span className="text-2xl">📁</span>
               <span className="text-sm text-slate-300">把文件拖到这里</span>
-              <span className="text-xs text-slate-500">或点击选择文件（支持多选）</span>
+              <span className="text-xs text-slate-500">或点击选择 / 直接 Ctrl+V 粘贴图片与文件（支持多选）</span>
             </div>
             <input
               ref={pickerRef}

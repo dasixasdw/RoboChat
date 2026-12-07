@@ -825,7 +825,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 按用户名搜索用户（新建会话 / 联系人） */
+        /** 按用户名或昵称搜索用户（新建会话 / 联系人） */
         get: operations["search_users_api_v1_users_search_get"];
         put?: never;
         post?: never;
@@ -4580,7 +4580,7 @@ export interface operations {
     search_users_api_v1_users_search_get: {
         parameters: {
             query: {
-                /** @description 用户名关键字 */
+                /** @description 用户名或昵称关键字 */
                 q: string;
                 /** @description 返回数量上限 */
                 limit?: number;

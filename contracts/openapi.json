@@ -3903,7 +3903,7 @@
   "info": {
     "description": "RoboChat 服务端：IM 底座 + Bot/AI 扩展",
     "title": "RoboChat API",
-    "version": "1.1.1"
+    "version": "1.1.2"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -7134,13 +7134,13 @@
         "operationId": "search_users_api_v1_users_search_get",
         "parameters": [
           {
-            "description": "用户名关键字",
+            "description": "用户名或昵称关键字",
             "in": "query",
             "name": "q",
             "required": true,
             "schema": {
-              "description": "用户名关键字",
-              "maxLength": 32,
+              "description": "用户名或昵称关键字",
+              "maxLength": 64,
               "minLength": 1,
               "title": "Q",
               "type": "string"
@@ -7192,7 +7192,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "按用户名搜索用户（新建会话 / 联系人）",
+        "summary": "按用户名或昵称搜索用户（新建会话 / 联系人）",
         "tags": [
           "users"
         ]

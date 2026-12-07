@@ -76,7 +76,7 @@ async function flush() {
   });
 }
 
-const SEARCH_INPUT = '输入用户名搜索';
+const SEARCH_INPUT = '输入用户名或昵称搜索';
 
 describe('NewConversationDialog 搜索', () => {
   it('搜索成功展示结果', async () => {
@@ -341,7 +341,7 @@ describe('NewConversationDialog：群聊模式（M3-GROUP-C2）', () => {
 
     fireEvent.click(screen.getByText('群聊'));
     fireEvent.change(screen.getByLabelText('群名称'), { target: { value: '课设小组' } });
-    const input = screen.getByPlaceholderText('输入用户名搜索') as HTMLInputElement;
+    const input = screen.getByPlaceholderText('输入用户名或昵称搜索') as HTMLInputElement;
 
     // 第一次搜索并选择小明
     fireEvent.change(input, { target: { value: '小' } });
@@ -383,7 +383,7 @@ describe('NewConversationDialog：群聊模式（M3-GROUP-C2）', () => {
     );
     fireEvent.click(screen.getByText('群聊'));
     fireEvent.change(screen.getByLabelText('群名称'), { target: { value: '群' } });
-    fireEvent.change(screen.getByPlaceholderText('输入用户名搜索'), { target: { value: '小' } });
+    fireEvent.change(screen.getByPlaceholderText('输入用户名或昵称搜索'), { target: { value: '小' } });
     fireEvent.click(await screen.findByText('小明'));
     fireEvent.click(screen.getByText(/创建群聊/));
     await screen.findByText('群成员上限 200 人');
@@ -407,7 +407,7 @@ describe('NewConversationDialog：群聊成员选择优化', () => {
     );
     fireEvent.click(screen.getByText('群聊'));
 
-    const input = screen.getByPlaceholderText('输入用户名搜索') as HTMLInputElement;
+    const input = screen.getByPlaceholderText('输入用户名或昵称搜索') as HTMLInputElement;
     fireEvent.change(input, { target: { value: '小' } });
     await advanceDebounce();
     fireEvent.click(screen.getByText('小明'));
@@ -436,7 +436,7 @@ describe('NewConversationDialog：群聊成员选择优化', () => {
       />,
     );
     fireEvent.click(screen.getByText('群聊'));
-    const input = screen.getByPlaceholderText('输入用户名搜索') as HTMLInputElement;
+    const input = screen.getByPlaceholderText('输入用户名或昵称搜索') as HTMLInputElement;
 
     fireEvent.change(input, { target: { value: '小' } });
     await advanceDebounce();
@@ -467,7 +467,7 @@ describe('NewConversationDialog：群聊成员选择优化', () => {
       />,
     );
     fireEvent.click(screen.getByText('群聊'));
-    const input = screen.getByPlaceholderText('输入用户名搜索') as HTMLInputElement;
+    const input = screen.getByPlaceholderText('输入用户名或昵称搜索') as HTMLInputElement;
 
     fireEvent.change(input, { target: { value: '小' } });
     await advanceDebounce();
@@ -499,7 +499,7 @@ describe('NewConversationDialog：群聊成员选择优化', () => {
     );
     fireEvent.click(screen.getByText('群聊'));
     fireEvent.change(screen.getByLabelText('群名称'), { target: { value: '群' } });
-    const input = screen.getByPlaceholderText('输入用户名搜索') as HTMLInputElement;
+    const input = screen.getByPlaceholderText('输入用户名或昵称搜索') as HTMLInputElement;
 
     // 先选中自己
     fireEvent.change(input, { target: { value: '我' } });
